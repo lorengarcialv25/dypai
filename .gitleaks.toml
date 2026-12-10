@@ -1,0 +1,23 @@
+# gitleaks configuration: the default rules, plus an allowlist of the FAKE
+# values used by unit tests (redaction, webhook signing, token tests).
+# Allow exact fixture strings only — never whole directories — so a real key
+# pasted into a test is still caught.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known fake values in unit-test fixtures"
+regexTarget = "match"
+regexes = [
+  '''sk_live_(supersecret|9f8e7d6c5b4a3210_?|abcdef123456|51Nx+TEST)''',
+  '''sk-abcdef12345''',
+  '''rt_1234567890''',
+  '''ya29\.a0AfH6SM''',
+  '''whsec_dGVzdC1zZWNyZXQtZm9yLWR5cC0zNzk=''',   # base64("test-secret-for-dyp-379")
+  '''compute-test-secret-0123456789abcdef0123456789abcdef''',
+  '''polar_whs_abc123''',
+  '''broken-dyp494''',
+  '''factura-F-2026-014[0-9]''',
+  '''Alice-pass-123''',
+  '''dGhlIHNhbXBsZSBub25jZQ==''',   # RFC 6455 sample Sec-WebSocket-Key ("the sample nonce")
+]

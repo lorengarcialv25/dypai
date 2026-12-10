@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+dist/
+out/
+coverage/
+*.tsbuildinfo
+.cache/
+
+# Secrets and local state — never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+selfhost/.state/
+selfhost/apps/*
+!selfhost/apps/.gitkeep
+selfhost/backups/
+selfhost/.env.before-restore
+*.dypai
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

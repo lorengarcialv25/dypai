@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /engine
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /selfhost/api
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directory: /engine
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /selfhost/api
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directory: /selfhost
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

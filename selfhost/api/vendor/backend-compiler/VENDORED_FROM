@@ -1,0 +1,4 @@
+Vendored copy of the DYPAI backend compiler (Flow/YAML -> workflow JSON), from
+the same author's private repository (dypai-backend-compiler 5c1e9c77e1fe1e182f9558b39d9eea07da04c90f (2026-11-13)).
+Copyright 2026 DYPAI. Covered by this repository's license (AGPL-3.0-only).
+Refresh with selfhost/api/vendor-compiler.sh (needs access to the upstream source).

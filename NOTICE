@@ -1,0 +1,48 @@
+DYPAI
+Copyright 2026 DYPAI
+
+This program is licensed under the GNU Affero General Public License,
+version 3 only (AGPL-3.0-only). See LICENSE.
+
+
+The vendored backend compiler in selfhost/api/vendor/backend-compiler/ is
+the same author's work, copied from a private repository, and is covered by
+this repository's license (it is not separately licensed).
+
+------------------------------------------------------------------------
+Third-party software
+------------------------------------------------------------------------
+
+The self-host stack (selfhost/docker-compose.yml) runs these programs as
+separate, unmodified containers. They are not part of this repository and
+keep their own licenses:
+
+  Component                Image                      License
+  PostgreSQL               pgvector/pgvector:pg17     PostgreSQL License
+  pgvector                 (same image)               PostgreSQL License
+  Valkey                   valkey/valkey:8-alpine     BSD-3-Clause
+  Garage (S3 storage)      dxflrs/garage:v2.6.0       AGPL-3.0
+  Caddy                    caddy:2-alpine             Apache-2.0
+  Bun (runtime base image) oven/bun:1                 MIT
+  rclone (backups, opt.)   rclone/rclone              MIT
+  Mailpit (tests only)     axllent/mailpit            MIT
+
+Note on Redis: the stack uses Valkey, the BSD-3-Clause fork of Redis 7.2.
+Redis 7.4 and later are licensed RSALv2/SSPLv1 (and Redis 8 adds AGPLv3 as
+an option), which are not OSI-approved licenses.
+
+The engine (engine/package.json) and the admin API (selfhost/api/package.json)
+depend on npm packages that are installed at build time, not vendored. As
+checked with license-checker on the locked versions, all of them are under
+permissive licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC,
+0BSD, MIT-0, Unlicense, Zlib. A few are dual-licensed and are used under
+their permissive option: jszip and pizzip (MIT), @zone-eu/mailsplit (MIT),
+json-schema (BSD-3-Clause). Notable dependencies:
+
+  hono (MIT), bullmq (MIT), ioredis (MIT), postgres (Unlicense), pg (MIT),
+  better-auth (MIT), ai / @ai-sdk/* (Apache-2.0), @aws-sdk/* (Apache-2.0),
+  zod (MIT), nodemailer (MIT-0), xlsx/SheetJS 0.18.5 (Apache-2.0),
+  @dypai-ai/flow, @dypai-ai/workflow-core, @dypai-ai/mcp (MIT, published
+  on npm by the DYPAI authors).
+
+Each package's license text ships inside the package (node_modules/<name>).

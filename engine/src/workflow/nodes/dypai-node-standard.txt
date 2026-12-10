@@ -1,0 +1,65 @@
+=========================================================
+   ESTÁNDAR DE NODOS DE INTEGRACIÓN DYPAI (v0.0.1)
+=========================================================
+
+Este documento define la estructura nativa para crear o migrar 
+nodos de integración en el motor Bun de DYPAI V2.
+
+1. ESTRUCTURA DE DIRECTORIOS
+----------------------------
+Cada integración debe vivir en su propia carpeta dentro de:
+`src/workflow/nodes/[nombre_integracion]/`
+
+- `types.ts`: Define las interfaces de parámetros y respuestas.
+- `index.ts`: El "Cerebro" del nodo (ejecutor y parámetros de UI).
+- `actions/`: Carpeta con un archivo .ts por cada operación.
+- `actions/index.ts`: Exporta todas las acciones de la carpeta.
+
+2. TERMINOLOGÍA NATIVA (REBRANDING)
+-----------------------------------
+Para diferenciar nuestro código de otros proyectos, usamos:
+
+- 'StripeAction' (o similar): El tipo de la interfaz de configuración.
+- 'key': (Antes id) Identificador único de la acción.
+- 'label': (Antes name) Nombre visual en el Frontend.
+- 'inputs': (Antes params) Definición de campos de entrada.
+- 'api': (Antes request) Configuración de la llamada HTTP.
+- 'mapResponse': (Antes transformResponse) Mapeo del resultado.
+
+3. VISIBILIDAD DE CAMPOS (InputVisibility)
+------------------------------------------
+- 'both': Visible para el Usuario y el Agente IA.
+- 'user': Solo visible para configuración manual del Usuario.
+- 'agent': Solo visible/utilizable por el Agente IA.
+- 'internal': Campo oculto de uso técnico interno.
+
+4. EJEMPLO DE PLANTILLA (Template)
+----------------------------------
+export const dypai[Nombre]Action: [Tipo]Action = {
+  key: '[nombre_integracion]_[accion]',
+  label: '[Nombre Acción]',
+  description: '[Descripción corta]',
+  version: '0.0.1',
+  inputs: {
+    // Definir campos aquí
+  },
+  api: {
+    url: (params) => `...`,
+    method: 'POST',
+    headers: (params) => ({ ... }),
+    body: (params) => ({ ... })
+  },
+  mapResponse: async (response) => {
+    const data = (await response.json()) as any; // SIEMPRE usar 'as any'
+    return { success: true, output: data };
+  }
+};
+
+5. REGLAS DE ORO
+----------------
+1. VERSIÓN: Siempre usar '0.0.1' para nuevos desarrollos.
+2. TIPADO: Usar '(await response.json()) as any' para evitar errores de 'unknown'.
+3. API KEY: No pedir API Key manual en los inputs de la acción; 
+   el index.ts del nodo debe resolverla desde 'credential_id'.
+4. LIGEREZA: No instalar librerías SDK externas (npm install stripe, etc.). 
+   Usar siempre 'fetch' nativo para mantener Bun ligero.

@@ -1,0 +1,1190 @@
+{
+  "$comment": "Shared semantic vectors for .expect() (DYP-266). Twin copies: packages/flow/src/expect.vectors.json and runtime/engine/engine/src/workflow/__tests__/expect.vectors.json — keep byte-identical. `expect`: pass | fail (predicate evaluated to something other than true) | indeterminate (missing field or incompatible types; never a pass).",
+  "version": 1,
+  "vectors": [
+    {
+      "name": "queue drained passes",
+      "source": "(r) => r.summary.restan === 0",
+      "canonical": "r.summary.restan === 0",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "summary",
+            "restan"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": {
+        "summary": {
+          "restan": 0
+        }
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "queue not drained fails",
+      "source": "(r) => r.summary.restan === 0",
+      "canonical": "r.summary.restan === 0",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "summary",
+            "restan"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": {
+        "summary": {
+          "restan": 14
+        }
+      },
+      "expect": "fail"
+    },
+    {
+      "name": "missing field in equality is indeterminate",
+      "source": "(r) => r.summary.restan === 0",
+      "canonical": "r.summary.restan === 0",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "summary",
+            "restan"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": {
+        "summary": {}
+      },
+      "expect": "indeterminate",
+      "detail": "result.summary.restan is missing"
+    },
+    {
+      "name": "two missing fields are not equal",
+      "source": "(r) => r.summary.actual === r.summary.expected",
+      "canonical": "r.summary.actual === r.summary.expected",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "summary",
+            "actual"
+          ]
+        },
+        "right": {
+          "op": "get",
+          "path": [
+            "summary",
+            "expected"
+          ]
+        }
+      },
+      "subject": {
+        "summary": {}
+      },
+      "expect": "indeterminate"
+    },
+    {
+      "name": "explicit undefined check on a missing field passes",
+      "source": "(r) => r.count === undefined",
+      "canonical": "r.count === undefined",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "count"
+          ]
+        },
+        "right": {
+          "op": "undefined"
+        }
+      },
+      "subject": {},
+      "expect": "pass"
+    },
+    {
+      "name": "explicit undefined check on a present field fails",
+      "source": "(r) => r.count === undefined",
+      "canonical": "r.count === undefined",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "count"
+          ]
+        },
+        "right": {
+          "op": "undefined"
+        }
+      },
+      "subject": {
+        "count": 1
+      },
+      "expect": "fail"
+    },
+    {
+      "name": "explicit defined check on a missing field fails",
+      "source": "(r) => r.count !== undefined",
+      "canonical": "r.count !== undefined",
+      "predicate": {
+        "op": "ne",
+        "left": {
+          "op": "get",
+          "path": [
+            "count"
+          ]
+        },
+        "right": {
+          "op": "undefined"
+        }
+      },
+      "subject": {},
+      "expect": "fail"
+    },
+    {
+      "name": "explicit defined check on a present field passes",
+      "source": "(r) => r.count !== undefined",
+      "canonical": "r.count !== undefined",
+      "predicate": {
+        "op": "ne",
+        "left": {
+          "op": "get",
+          "path": [
+            "count"
+          ]
+        },
+        "right": {
+          "op": "undefined"
+        }
+      },
+      "subject": {
+        "count": 0
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "null literal against a missing field is indeterminate",
+      "source": "(r) => r.error === null",
+      "canonical": "r.error === null",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "error"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": null
+        }
+      },
+      "subject": {},
+      "expect": "indeterminate"
+    },
+    {
+      "name": "null literal against null passes",
+      "source": "(r) => r.error === null",
+      "canonical": "r.error === null",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "error"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": null
+        }
+      },
+      "subject": {
+        "error": null
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "negating a missing field is indeterminate",
+      "source": "(r) => !r.error",
+      "canonical": "!r.error",
+      "predicate": {
+        "op": "not",
+        "arg": {
+          "op": "get",
+          "path": [
+            "error"
+          ]
+        }
+      },
+      "subject": {},
+      "expect": "indeterminate"
+    },
+    {
+      "name": "negating null passes",
+      "source": "(r) => !r.error",
+      "canonical": "!r.error",
+      "predicate": {
+        "op": "not",
+        "arg": {
+          "op": "get",
+          "path": [
+            "error"
+          ]
+        }
+      },
+      "subject": {
+        "error": null
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "negating a string fails",
+      "source": "(r) => !r.error",
+      "canonical": "!r.error",
+      "predicate": {
+        "op": "not",
+        "arg": {
+          "op": "get",
+          "path": [
+            "error"
+          ]
+        }
+      },
+      "subject": {
+        "error": "boom"
+      },
+      "expect": "fail"
+    },
+    {
+      "name": "negated ordering on a string is indeterminate",
+      "source": "(r) => !(r.summary.pending > 0)",
+      "canonical": "!(r.summary.pending > 0)",
+      "predicate": {
+        "op": "not",
+        "arg": {
+          "op": "gt",
+          "left": {
+            "op": "get",
+            "path": [
+              "summary",
+              "pending"
+            ]
+          },
+          "right": {
+            "op": "literal",
+            "value": 0
+          }
+        }
+      },
+      "subject": {
+        "summary": {
+          "pending": "10"
+        }
+      },
+      "expect": "indeterminate"
+    },
+    {
+      "name": "ordering string against number is indeterminate",
+      "source": "(r) => r.count > 0",
+      "canonical": "r.count > 0",
+      "predicate": {
+        "op": "gt",
+        "left": {
+          "op": "get",
+          "path": [
+            "count"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": {
+        "count": "10"
+      },
+      "expect": "indeterminate"
+    },
+    {
+      "name": "ordering on a missing field is indeterminate",
+      "source": "(r) => r.count > 0",
+      "canonical": "r.count > 0",
+      "predicate": {
+        "op": "gt",
+        "left": {
+          "op": "get",
+          "path": [
+            "count"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": {},
+      "expect": "indeterminate"
+    },
+    {
+      "name": "ordering on null is indeterminate",
+      "source": "(r) => r.count > 0",
+      "canonical": "r.count > 0",
+      "predicate": {
+        "op": "gt",
+        "left": {
+          "op": "get",
+          "path": [
+            "count"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": {
+        "count": null
+      },
+      "expect": "indeterminate"
+    },
+    {
+      "name": "ordering on an array is indeterminate",
+      "source": "(r) => r.count < 5",
+      "canonical": "r.count < 5",
+      "predicate": {
+        "op": "lt",
+        "left": {
+          "op": "get",
+          "path": [
+            "count"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 5
+        }
+      },
+      "subject": {
+        "count": [
+          1
+        ]
+      },
+      "expect": "indeterminate"
+    },
+    {
+      "name": "lt on a missing field is indeterminate",
+      "source": "(r) => r.count < 5",
+      "canonical": "r.count < 5",
+      "predicate": {
+        "op": "lt",
+        "left": {
+          "op": "get",
+          "path": [
+            "count"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 5
+        }
+      },
+      "subject": {},
+      "expect": "indeterminate"
+    },
+    {
+      "name": "number ordering passes",
+      "source": "(r) => r.count < 5",
+      "canonical": "r.count < 5",
+      "predicate": {
+        "op": "lt",
+        "left": {
+          "op": "get",
+          "path": [
+            "count"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 5
+        }
+      },
+      "subject": {
+        "count": 3
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "string ordering passes",
+      "source": "(r) => r.day >= \"2026-09-01\"",
+      "canonical": "r.day >= \"2026-09-01\"",
+      "predicate": {
+        "op": "gte",
+        "left": {
+          "op": "get",
+          "path": [
+            "day"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": "2026-09-01"
+        }
+      },
+      "subject": {
+        "day": "2026-09-05"
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "and stops at the first falsy operand",
+      "source": "(r) => r.ok === true && r.missing > 1",
+      "canonical": "r.ok === true && r.missing > 1",
+      "predicate": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "op": "get",
+              "path": [
+                "ok"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": true
+            }
+          },
+          {
+            "op": "gt",
+            "left": {
+              "op": "get",
+              "path": [
+                "missing"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "subject": {
+        "ok": false
+      },
+      "expect": "fail"
+    },
+    {
+      "name": "and with an indeterminate first operand is indeterminate",
+      "source": "(r) => r.missing > 1 && r.ok === true",
+      "canonical": "r.missing > 1 && r.ok === true",
+      "predicate": {
+        "op": "and",
+        "args": [
+          {
+            "op": "gt",
+            "left": {
+              "op": "get",
+              "path": [
+                "missing"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": 1
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "op": "get",
+              "path": [
+                "ok"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": true
+            }
+          }
+        ]
+      },
+      "subject": {
+        "ok": true
+      },
+      "expect": "indeterminate"
+    },
+    {
+      "name": "and with an indeterminate later operand is indeterminate",
+      "source": "(r) => r.ok === true && r.missing > 1",
+      "canonical": "r.ok === true && r.missing > 1",
+      "predicate": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "op": "get",
+              "path": [
+                "ok"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": true
+            }
+          },
+          {
+            "op": "gt",
+            "left": {
+              "op": "get",
+              "path": [
+                "missing"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "subject": {
+        "ok": true
+      },
+      "expect": "indeterminate"
+    },
+    {
+      "name": "or stops at the first truthy operand",
+      "source": "(r) => r.ok === true || r.missing > 1",
+      "canonical": "r.ok === true || r.missing > 1",
+      "predicate": {
+        "op": "or",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "op": "get",
+              "path": [
+                "ok"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": true
+            }
+          },
+          {
+            "op": "gt",
+            "left": {
+              "op": "get",
+              "path": [
+                "missing"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "subject": {
+        "ok": true
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "or skips an indeterminate operand when a later one is true",
+      "source": "(r) => r.missing > 1 || r.ok === true",
+      "canonical": "r.missing > 1 || r.ok === true",
+      "predicate": {
+        "op": "or",
+        "args": [
+          {
+            "op": "gt",
+            "left": {
+              "op": "get",
+              "path": [
+                "missing"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": 1
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "op": "get",
+              "path": [
+                "ok"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": true
+            }
+          }
+        ]
+      },
+      "subject": {
+        "ok": true
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "or with an indeterminate operand and no true operand is indeterminate",
+      "source": "(r) => r.missing > 1 || r.ok === true",
+      "canonical": "r.missing > 1 || r.ok === true",
+      "predicate": {
+        "op": "or",
+        "args": [
+          {
+            "op": "gt",
+            "left": {
+              "op": "get",
+              "path": [
+                "missing"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": 1
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "op": "get",
+              "path": [
+                "ok"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": true
+            }
+          }
+        ]
+      },
+      "subject": {
+        "ok": false
+      },
+      "expect": "indeterminate"
+    },
+    {
+      "name": "or with all false operands fails",
+      "source": "(r) => r.a === 1 || r.b === 1",
+      "canonical": "r.a === 1 || r.b === 1",
+      "predicate": {
+        "op": "or",
+        "args": [
+          {
+            "op": "eq",
+            "left": {
+              "op": "get",
+              "path": [
+                "a"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": 1
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "op": "get",
+              "path": [
+                "b"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "subject": {
+        "a": 2,
+        "b": 2
+      },
+      "expect": "fail"
+    },
+    {
+      "name": "a truthy non-boolean result fails",
+      "source": "(r) => r.items",
+      "canonical": "r.items",
+      "predicate": {
+        "op": "get",
+        "path": [
+          "items"
+        ]
+      },
+      "subject": {
+        "items": [
+          1
+        ]
+      },
+      "expect": "fail"
+    },
+    {
+      "name": "empty list length fails",
+      "source": "(r) => r.items.length > 0",
+      "canonical": "r.items.length > 0",
+      "predicate": {
+        "op": "gt",
+        "left": {
+          "op": "get",
+          "path": [
+            "items",
+            "length"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": {
+        "items": []
+      },
+      "expect": "fail"
+    },
+    {
+      "name": "list length passes",
+      "source": "(r) => r.items.length > 0",
+      "canonical": "r.items.length > 0",
+      "predicate": {
+        "op": "gt",
+        "left": {
+          "op": "get",
+          "path": [
+            "items",
+            "length"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": {
+        "items": [
+          1
+        ]
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "length of a missing list is indeterminate",
+      "source": "(r) => r.items.length > 0",
+      "canonical": "r.items.length > 0",
+      "predicate": {
+        "op": "gt",
+        "left": {
+          "op": "get",
+          "path": [
+            "items",
+            "length"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": {},
+      "expect": "indeterminate"
+    },
+    {
+      "name": "optional chaining on a missing object is indeterminate",
+      "source": "(r) => r.a?.b === 1",
+      "canonical": "r.a.b === 1",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "a",
+            "b"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 1
+        }
+      },
+      "subject": {},
+      "expect": "indeterminate"
+    },
+    {
+      "name": "string true is not boolean true",
+      "source": "(r) => r.healthy === true",
+      "canonical": "r.healthy === true",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "healthy"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": true
+        }
+      },
+      "subject": {
+        "healthy": "true"
+      },
+      "expect": "fail"
+    },
+    {
+      "name": "boolean true passes",
+      "source": "(r) => r.healthy === true",
+      "canonical": "r.healthy === true",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "healthy"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": true
+        }
+      },
+      "subject": {
+        "healthy": true
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "path through null is indeterminate",
+      "source": "(r) => r.error.code === \"x\"",
+      "canonical": "r.error.code === \"x\"",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "error",
+            "code"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": "x"
+        }
+      },
+      "subject": {
+        "error": null
+      },
+      "expect": "indeterminate"
+    },
+    {
+      "name": "array index passes",
+      "source": "(r) => r.items[0].ok === true",
+      "canonical": "r.items[0].ok === true",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "items",
+            0,
+            "ok"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": true
+        }
+      },
+      "subject": {
+        "items": [
+          {
+            "ok": true
+          }
+        ]
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "array index out of range is indeterminate",
+      "source": "(r) => r.items[1].ok === true",
+      "canonical": "r.items[1].ok === true",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "items",
+            1,
+            "ok"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": true
+        }
+      },
+      "subject": {
+        "items": [
+          {
+            "ok": true
+          }
+        ]
+      },
+      "expect": "indeterminate"
+    },
+    {
+      "name": "string length passes",
+      "source": "(r) => r.name.length === 3",
+      "canonical": "r.name.length === 3",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "name",
+            "length"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 3
+        }
+      },
+      "subject": {
+        "name": "abc"
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "array root for many cardinality passes",
+      "source": "(rows) => rows.length > 0",
+      "canonical": "rows.length > 0",
+      "predicate": {
+        "op": "gt",
+        "left": {
+          "op": "get",
+          "path": [
+            "length"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": [
+        1,
+        2
+      ],
+      "expect": "pass"
+    },
+    {
+      "name": "prototype member counts as missing",
+      "source": "(r) => r.toString === undefined",
+      "canonical": "r.toString === undefined",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "toString"
+          ]
+        },
+        "right": {
+          "op": "undefined"
+        }
+      },
+      "subject": {},
+      "expect": "pass"
+    },
+    {
+      "name": "computed key passes",
+      "source": "(r) => r[\"odd key\"] === \"x\"",
+      "canonical": "r[\"odd key\"] === \"x\"",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "odd key"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": "x"
+        }
+      },
+      "subject": {
+        "odd key": "x"
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "destructured parameter passes",
+      "source": "({ summary }) => summary.pending === 0",
+      "canonical": "result.summary.pending === 0",
+      "predicate": {
+        "op": "eq",
+        "left": {
+          "op": "get",
+          "path": [
+            "summary",
+            "pending"
+          ]
+        },
+        "right": {
+          "op": "literal",
+          "value": 0
+        }
+      },
+      "subject": {
+        "summary": {
+          "pending": 0
+        }
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "nested and or with indeterminate skipped",
+      "source": "(r) => (r.a === 1 || r.missing > 0) && r.b === 2",
+      "canonical": "(r.a === 1 || r.missing > 0) && r.b === 2",
+      "predicate": {
+        "op": "and",
+        "args": [
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "eq",
+                "left": {
+                  "op": "get",
+                  "path": [
+                    "a"
+                  ]
+                },
+                "right": {
+                  "op": "literal",
+                  "value": 1
+                }
+              },
+              {
+                "op": "gt",
+                "left": {
+                  "op": "get",
+                  "path": [
+                    "missing"
+                  ]
+                },
+                "right": {
+                  "op": "literal",
+                  "value": 0
+                }
+              }
+            ]
+          },
+          {
+            "op": "eq",
+            "left": {
+              "op": "get",
+              "path": [
+                "b"
+              ]
+            },
+            "right": {
+              "op": "literal",
+              "value": 2
+            }
+          }
+        ]
+      },
+      "subject": {
+        "a": 1,
+        "b": 2
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "not of false comparison passes",
+      "source": "(r) => !(r.a === 1)",
+      "canonical": "!(r.a === 1)",
+      "predicate": {
+        "op": "not",
+        "arg": {
+          "op": "eq",
+          "left": {
+            "op": "get",
+            "path": [
+              "a"
+            ]
+          },
+          "right": {
+            "op": "literal",
+            "value": 1
+          }
+        }
+      },
+      "subject": {
+        "a": 2
+      },
+      "expect": "pass"
+    },
+    {
+      "name": "not of indeterminate comparison is indeterminate",
+      "source": "(r) => !(r.a === 1)",
+      "canonical": "!(r.a === 1)",
+      "predicate": {
+        "op": "not",
+        "arg": {
+          "op": "eq",
+          "left": {
+            "op": "get",
+            "path": [
+              "a"
+            ]
+          },
+          "right": {
+            "op": "literal",
+            "value": 1
+          }
+        }
+      },
+      "subject": {},
+      "expect": "indeterminate"
+    }
+  ]
+}
