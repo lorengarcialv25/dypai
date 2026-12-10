@@ -30,7 +30,7 @@ const ROOT = env("DYPAI_SELFHOST_ROOT", "/selfhost");
 // Screens live at real paths (/apps, /dominio/tienda…): those get index.html.
 const SCREEN_RE = /^\/(apps|conectar|servicios|dominio|versiones|mudanza|ayuda)(\/[^/]+)*\/?$/;
 const ASSET_RE = /^\/assets\/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.(js|css|woff2|svg|png)$/;
-const FILES = new Set(["/favicon.svg", "/dypai-logo.svg"]);
+const FILES = new Set(["/favicon-48.png", "/icon-192.png", "/apple-touch-icon.png", "/dypai-logo.svg"]);
 const TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8",
   woff2: "font/woff2", svg: "image/svg+xml", png: "image/png",
