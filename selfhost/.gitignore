@@ -1,0 +1,7 @@
+# Generated on the server by ./dypai — secrets live here.
+.env
+.state/
+apps/*
+!apps/.gitkeep
+.env.before-restore
+backups/

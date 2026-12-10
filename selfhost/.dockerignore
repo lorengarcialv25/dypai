@@ -1,0 +1,7 @@
+# Build context of api/Dockerfile: never send secrets or app data to the builder.
+.env
+.state
+apps
+code
+test
+api/node_modules

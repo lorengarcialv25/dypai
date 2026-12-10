@@ -1,0 +1,41 @@
+{
+  "name": "@dypai-ai/backend-compiler",
+  "version": "0.2.18",
+  "description": "Server-side Flow/YAML backend compiler for DYPAI MCP",
+  "type": "module",
+  "bin": {
+    "dypai-backend-compiler": "src/cli.ts"
+  },
+  "main": "src/index.ts",
+  "scripts": {
+    "start": "bun src/cli.ts serve",
+    "test": "bun test",
+    "test:process-stress": "bun test/bench/processPoolStress.ts",
+    "typecheck": "tsc --noEmit",
+    "verify:internal-deps": "bun scripts/verify-internal-dependencies.ts"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dypai/dypai.git",
+    "directory": "selfhost/api/vendor/backend-compiler"
+  },
+  "dependencies": {
+    "@dypai-ai/flow": "0.7.21",
+    "@dypai-ai/workflow-core": "0.2.19",
+    "acorn": "^8.17.0",
+    "javascript-lp-solver": "1.0.3",
+    "yaml": "^2.6.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.1.14",
+    "typescript": "^5.7.2"
+  },
+  "files": [
+    "src/"
+  ],
+  "license": "AGPL-3.0-only"
+}

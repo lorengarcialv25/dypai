@@ -1,0 +1,60 @@
+# DYPAI — el backend de tus apps, en tu propio servidor
+
+[English](README.md)
+
+DYPAI pone el backend de tus apps en **un servidor tuyo**: un motor de
+workflows para los endpoints de tu API, una base de datos Postgres por app,
+usuarios (auth), ficheros, tareas programadas (cron), la web de cada app y
+un servidor MCP para que tu IA (Claude, Cursor, Codex…) edite tus apps.
+Varias apps comparten la misma máquina.
+
+Todo funciona con Docker Compose. Sin Kubernetes y sin cuenta en ninguna nube.
+
+## En tres comandos
+
+En una máquina con Docker (Linux o macOS; 4 GB de RAM como mínimo, mejor 8):
+
+```bash
+git clone https://github.com/dypai/dypai.git dypai && cd dypai/selfhost
+./dypai up              # la primera vez construye las imágenes y crea .env con claves aleatorias
+./dypai new-app tienda  # crea una app llamada "tienda"
+```
+
+Abre <http://tienda.localhost>. `./dypai status` te dice qué está en marcha
+y `./dypai help` lista todos los comandos.
+
+**Guarda una copia de `selfhost/.env`**: lleva las claves que cifran los
+secretos de tus apps.
+
+La guía completa (dominio propio y HTTPS, copias de seguridad, correo,
+importar una app, conectar tu IA) está en
+[`selfhost/README.md`](selfhost/README.md).
+
+## Qué no incluye
+
+Este repositorio es la caja autoalojada. No incluye el panel web ni el
+Studio, el control plane, la facturación, la IA gestionada (usa tus propias
+claves), el inicio de sesión con Google gestionado, los PDF gestionados, el
+Stripe gestionado, el relay de correo (usa tu SMTP o Resend) ni el sandbox
+de JavaScript de la nube: aquí el JavaScript de tus apps corre en un
+contenedor aparte (`jsrunner`) sin claves ni Internet. La caja es para
+**tus** apps: lee [SECURITY.md](SECURITY.md) antes de alojar código ajeno.
+
+## Versión alojada
+
+¿Prefieres no mantener un servidor? Habrá una versión alojada de DYPAI —
+_enlace y detalles próximamente_.
+
+## Contribuir y seguridad
+
+Lee [CONTRIBUTING.md](CONTRIBUTING.md) (en inglés). Las vulnerabilidades se
+comunican en privado: [SECURITY.md](SECURITY.md).
+
+## Licencia
+
+Software libre bajo la **GNU Affero General Public License v3.0**
+(`AGPL-3.0-only`), ver [LICENSE](LICENSE). Si ofreces una versión
+modificada como servicio en red, debes ofrecer su código a sus usuarios.
+
+
+Componentes de terceros y sus licencias: [NOTICE](NOTICE).

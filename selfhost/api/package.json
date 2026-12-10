@@ -1,0 +1,17 @@
+{
+  "name": "dypai-selfhost-api",
+  "private": true,
+  "type": "module",
+  "description": "Admin API of a DYPAI self-host box: pull/push/deploy/migrate/versions of each app.",
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1025.0",
+    "@dypai-ai/flow": "0.7.21",
+    "@dypai-ai/mcp": "1.7.38",
+    "@dypai-ai/workflow-core": "0.2.19",
+    "acorn": "8.17.0",
+    "fernet-nodejs": "1.0.6",
+    "postgres": "3.4.9",
+    "yaml": "2.8.1",
+    "zod": "4.3.6"
+  }
+}

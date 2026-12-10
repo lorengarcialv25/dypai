@@ -1,0 +1,77 @@
+# CI for pull requests. Runs on GitHub's public runners (free for public
+# repositories). Uses no secrets and no private registry.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Known type errors in the engine today. The job fails if a PR adds
+      # more; lower this number when you fix some.
+      TSC_ERROR_BUDGET: "87"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.3"
+      - name: Shell scripts (syntax + shellcheck errors)
+        run: |
+          files="selfhost/dypai selfhost/install.sh selfhost/lib/ops.sh selfhost/engine-shim/start.sh selfhost/admin/commands/import.sh selfhost/test/*.sh"
+          for f in $files; do bash -n "$f"; done
+          shellcheck -S error $files
+      - name: Compose file is valid
+        run: |
+          cd selfhost
+          POSTGRES_PASSWORD=x PLATFORM_ENCRYPTION_KEY=x PROJECT_SQL_ROLE_SECRET=x \
+          S3_ENDPOINT=http://x DYPAI_ADMIN_TOKEN=x REDIS_PASSWORD=x JS_RUNNER_SECRET=x \
+          docker compose config -q
+      - name: Engine typecheck (budget)
+        working-directory: engine
+        run: |
+          bun install --frozen-lockfile
+          count="$(bunx tsc --noEmit -p . 2>&1 | grep -c 'error TS' || true)"
+          echo "TypeScript errors: $count (budget $TSC_ERROR_BUDGET)"
+          [ "$count" -le "$TSC_ERROR_BUDGET" ] || { bunx tsc --noEmit -p . | grep 'error TS' | head -50; exit 1; }
+
+  engine-tests:
+    name: Engine unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.3"
+      - name: Install
+        working-directory: engine
+        run: bun install --frozen-lockfile
+      - name: Test (one process per file, no network, no cloud)
+        working-directory: engine
+        run: bun run test:isolated
+
+  smoke:
+    name: Self-host smoke test (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: [lint]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.3"
+      - name: Smoke test (fresh install, app, endpoints, auth, storage, cron)
+        run: SMOKE_PORT=18080 selfhost/test/smoke.sh

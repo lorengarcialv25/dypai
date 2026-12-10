@@ -1,0 +1,358 @@
+# DYPAI self-host — one machine, many apps.
+#
+# Do not run this file by hand on a fresh machine: `./dypai up` writes `.env`
+# (random secrets) and the generated configs first, then calls compose.
+#
+#   postgres  one cluster: `dypai_registry` (which apps exist + their keys)
+#             and one database per app
+#   redis     Valkey 8 (BSD-licensed Redis fork): cache, rate limits, cron (BullMQ). AOF so crons survive restarts
+#   engine    the DYPAI runtime in pool mode: serves every app, picks the app
+#             from the Host header (`<project-uuid>.engine.local`)
+#   jsrunner  runs the apps' JavaScript code nodes, one process per run, with
+#             no secrets and no network except the engine (jsrunner/server.ts)
+#   garage    bundled S3 storage (profile `bundled-storage`; absent when
+#             STORAGE_MODE=external)
+#   caddy     the only public door: HTTPS, app frontends, api.<domain> → engine,
+#             files.<domain> → storage
+#   admin     one-shot tool container (profile `tools`) used by ./dypai
+#   api       admin API (admin.<domain>, token: ./dypai token): pull/push/deploy/
+#             migrate/versions of each app, used by the MCP and ./dypai, and
+#             the owner's web panel at admin.<domain>/ (user + password)
+
+name: dypai
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./dypai up}
+      POSTGRES_DB: dypai_registry
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=256MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: on a fresh volume the image's temporary init server answers
+      # on the unix socket only, then restarts; a socket check would report
+      # healthy before the real server is up (CONNECT_TIMEOUT in ./dypai restore).
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d dypai_registry"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 1g
+    logging: *logging
+
+  redis:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?run ./dypai up}", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory", "200mb", "--maxmemory-policy", "noeviction"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+    logging: *logging
+
+  garage:
+    profiles: ["bundled-storage"]
+    image: dxflrs/garage:v2.6.0
+    restart: unless-stopped
+    volumes:
+      - ./.state/garage.toml:/etc/garage.toml:ro
+      - garagemeta:/var/lib/garage/meta
+      - garagedata:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    mem_limit: 256m
+    logging: *logging
+
+  engine:
+    build:
+      context: ${ENGINE_SRC:-../engine}
+      dockerfile: Dockerfile
+    image: dypai-selfhost-engine:local
+    restart: unless-stopped
+    command: ["sh", "/app/selfhost-shim/start.sh"]
+    volumes:
+      - ./engine-shim:/app/selfhost-shim:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      # Pool mode: one process, every app.
+      PROJECT_ID: pool
+      PORT: "8000"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      CONFIG_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/dypai_registry
+      PLATFORM_ENCRYPTION_KEY: ${PLATFORM_ENCRYPTION_KEY:?run ./dypai up}
+      FREE_MASTER_DB_HOST: postgres
+      FREE_MASTER_DB_PASS: ${POSTGRES_PASSWORD}
+      PROJECT_DB_POOL_MAX: "3"
+      PROJECT_DB_MAX_POOLS: "50"
+      CONFIG_DB_POOL_MAX: "4"
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      # HTTP requests run inline; the in-process BullMQ worker only fires crons.
+      WORKER_MODE: distributed
+      ASYNC_EXECUTION_ENABLED: "false"
+      MAX_MEMORY_RSS_MB: "900"
+      # Cloud-only features, off. JavaScript code nodes run in the jsrunner
+      # service, never in this process (it holds the box's secrets): the guard
+      # refuses node:vm here if any path still reached it.
+      POOL_FORCE_CF_JS: "false"
+      INPROCESS_JS_VM_GUARD: "enforce"
+      JS_RUNNER_URL: http://jsrunner:8790
+      JS_RUNNER_SECRET: ${JS_RUNNER_SECRET:?run ./dypai up}
+      JS_RUNNER_RPC_URL: http://engine:8000/internal/cf/rpc
+      CF_FUNCTIONS_ENABLED: "false"
+      DYPAI_COMPUTE_LAB_ENABLED: "false"
+      AI_MANAGED_ENABLED: "false"
+      USAGE_TRACKING_ENABLED: "false"
+      MANAGED_OAUTH_ENABLED: "false"
+      PDF_RENDER_ENABLED: "false"
+      # Each app's own SQL runs as its own unprivileged role tenant_<db>
+      # (admin/lib/tenant-role.ts): one app cannot read another app's data.
+      PROJECT_SQL_ROLE_MODE: ${PROJECT_SQL_ROLE_MODE:-enforce}
+      PROJECT_SQL_ROLE_SECRET: ${PROJECT_SQL_ROLE_SECRET:?run ./dypai up}
+      # Email through this machine's own SMTP server (./dypai mail setup).
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      # Auth links fall back to <scheme>://<app>.<BASE_DOMAIN>, not *.dypai.app.
+      APP_PUBLIC_URL_TEMPLATE: ${APP_PUBLIC_URL_TEMPLATE:-}
+      # Local mode only (BASE_DOMAIN=localhost): see engine-shim/start.sh.
+      LOOPBACK_FORWARD_PORT: ${LOOPBACK_FORWARD_PORT:-}
+      # S3 storage (bundled Garage or any external S3-compatible provider).
+      CLOUDFLARE_R2_ENDPOINT_URL: ${S3_ENDPOINT:?run ./dypai up}
+      CLOUDFLARE_R2_REGION: ${S3_REGION:-auto}
+      CLOUDFLARE_R2_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+    networks:
+      - default
+      - jsrunner
+    healthcheck:
+      test: ["CMD-SHELL", "bun -e \"fetch('http://127.0.0.1:8000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    mem_limit: 1g
+    logging: *logging
+
+  jsrunner:
+    # Same image as the engine (it reuses its node:vm sandbox), none of its
+    # secrets, and only the internal `jsrunner` network: it can reach the
+    # engine's helper bridge and nothing else (no internet, Postgres, Redis).
+    image: dypai-selfhost-engine:local
+    restart: unless-stopped
+    command: ["bun", "/app/selfhost-jsrunner/server.ts"]
+    working_dir: /app
+    environment:
+      JS_RUNNER_SECRET: ${JS_RUNNER_SECRET:?run ./dypai up}
+    volumes:
+      - ./jsrunner:/app/selfhost-jsrunner:ro
+    networks:
+      - jsrunner
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    # Root only to switch each run to its own uid (setpriv); nothing else.
+    cap_drop: ["ALL"]
+    cap_add: ["SETUID", "SETGID", "KILL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "bun -e \"fetch('http://127.0.0.1:8790/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    # --watch: the admin API rewrites the Caddyfile when it imports an app
+    # from DYPAI cloud (./dypai still reloads explicitly after its own changes).
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--watch"]
+    depends_on:
+      - engine
+    ports:
+      - "${HTTP_PORT:-80}:${HTTP_PORT:-80}"
+      - "${HTTPS_PORT:-443}:${HTTPS_PORT:-443}"
+    environment:
+      HTTP_PORT: ${HTTP_PORT:-80}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./.state/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./apps:/srv/apps:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    networks:
+      default:
+        # The engine fetches signed storage URLs itself (server-side uploads,
+        # `read`): give the public files host a route to Caddy from inside.
+        aliases:
+          - ${FILES_HOST:-files.localhost}
+    mem_limit: 128m
+    logging: *logging
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    image: dypai-selfhost-api:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      engine:
+        condition: service_started
+    environment:
+      DYPAI_ADMIN_TOKEN: ${DYPAI_ADMIN_TOKEN:?run ./dypai up}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PLATFORM_ENCRYPTION_KEY: ${PLATFORM_ENCRYPTION_KEY}
+      STORAGE_MODE: ${STORAGE_MODE:-bundled}
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      S3_BUCKET_PRIVATE: ${S3_BUCKET_PRIVATE}
+      BASE_DOMAIN: ${BASE_DOMAIN:-localhost}
+      PUBLIC_SCHEME: ${PUBLIC_SCHEME:-http}
+      HTTP_PORT: ${HTTP_PORT:-80}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      APPS_DIR: /srv/apps
+      DYPAI_FLOW_WORKER_POOL_SIZE: "1"
+      # Same mode and secret as the engine: migrations hand new tables to
+      # tenant_<db> (ensureTenantRole), execute_sql runs as that role.
+      PROJECT_SQL_ROLE_MODE: ${PROJECT_SQL_ROLE_MODE:-enforce}
+      PROJECT_SQL_ROLE_SECRET: ${PROJECT_SQL_ROLE_SECRET:?run ./dypai up}
+      DYPAI_SELFHOST_ROOT: /opt/dypai-api/selfhost
+      # Import from DYPAI cloud (src/importcloud.ts): the Core API that serves
+      # move codes, and what the generated Caddyfile needs (admin/lib/caddyfile.ts).
+      DYPAI_CLOUD_URL: ${DYPAI_CLOUD_URL:-https://dyapi.dypai.dev}
+      S3_BUCKET_PUBLIC: ${S3_BUCKET_PUBLIC}
+      FILES_HOST: ${FILES_HOST:-files.localhost}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      TLS_MODE: ${TLS_MODE:-}
+      API_MAX_BODY: ${API_MAX_BODY:-}
+      ADMIN_MAX_BODY: ${ADMIN_MAX_BODY:-}
+      FILES_MAX_BODY: ${FILES_MAX_BODY:-}
+      # Web panel (admin.<domain>/): session length and the first lock after
+      # 5 failed logins from one IP, in seconds (api/src/panel/auth.ts).
+      PANEL_SESSION_TTL: ${PANEL_SESSION_TTL:-}
+      PANEL_LOCK_SECONDS: ${PANEL_LOCK_SECONDS:-}
+      # Own domains of each app (src/domains.ts): this server's public address
+      # (asked to api.ipify.org when PUBLIC_IP is empty), the public DNS
+      # resolvers asked (never Docker's) and how often pending domains are
+      # checked again, in seconds.
+      PUBLIC_IP: ${PUBLIC_IP:-}
+      PUBLIC_IPV6: ${PUBLIC_IPV6:-}
+      PUBLIC_DNS: ${PUBLIC_DNS:-}
+      DOMAIN_RECHECK_SECONDS: ${DOMAIN_RECHECK_SECONDS:-}
+    volumes:
+      - ./apps:/srv/apps
+      # Import from DYPAI cloud: the app template, the apps' web folders, a
+      # scratch folder for the downloaded file and the Caddyfile (Caddy watches it).
+      - ./seed:/opt/dypai-api/selfhost/seed:ro
+      - ./apps:/opt/dypai-api/selfhost/apps
+      - ./.state/imports:/opt/dypai-api/selfhost/.state/imports
+      - ./.state/Caddyfile:/opt/dypai-api/selfhost/.state/Caddyfile
+      # admin/lib/tenant-role.ts (per-app SQL roles), resolved against this image's node_modules,
+      # and the provisioning SQL it reads ($DYPAI_SELFHOST_ROOT/registry/…).
+      - ./admin:/opt/dypai-api/selfhost-admin:ro
+      - ./registry:/opt/dypai-api/selfhost/registry:ro
+      - buildcache:/cache
+    healthcheck:
+      test: ["CMD-SHELL", "bun -e \"fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    # Web builds (vite build) run here.
+    mem_limit: 1536m
+    logging: *logging
+
+  admin:
+    profiles: ["tools"]
+    image: dypai-selfhost-engine:local
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PLATFORM_ENCRYPTION_KEY: ${PLATFORM_ENCRYPTION_KEY}
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      S3_BUCKET_PRIVATE: ${S3_BUCKET_PRIVATE}
+      S3_BUCKET_PUBLIC: ${S3_BUCKET_PUBLIC}
+      STORAGE_MODE: ${STORAGE_MODE:-bundled}
+      BASE_DOMAIN: ${BASE_DOMAIN:-localhost}
+      HTTP_PORT: ${HTTP_PORT:-80}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      FILES_HOST: ${FILES_HOST:-files.localhost}
+      PUBLIC_SCHEME: ${PUBLIC_SCHEME:-http}
+      LOOPBACK_FORWARD_PORT: ${LOOPBACK_FORWARD_PORT:-}
+      PROJECT_SQL_ROLE_SECRET: ${PROJECT_SQL_ROLE_SECRET:-}
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      TLS_MODE: ${TLS_MODE:-}
+      API_MAX_BODY: ${API_MAX_BODY:-}
+      ADMIN_MAX_BODY: ${ADMIN_MAX_BODY:-}
+      FILES_MAX_BODY: ${FILES_MAX_BODY:-}
+      # ./dypai doctor asks these resolvers, not Docker's (which knows internal aliases).
+      PUBLIC_DNS: ${PUBLIC_DNS:-}
+      PUBLIC_IP: ${PUBLIC_IP:-}
+      PUBLIC_IPV6: ${PUBLIC_IPV6:-}
+    volumes:
+      - ./:/selfhost
+      - ./engine-shim:/app/selfhost-shim:ro
+      # Inside /app so Bun resolves the engine's node_modules.
+      - ./admin:/app/selfhost-admin:ro
+    working_dir: /app
+    entrypoint: ["sh", "/app/selfhost-shim/start.sh", "/app/selfhost-admin/cli.ts"]
+    logging: *logging
+
+networks:
+  default:
+  jsrunner:
+    internal: true
+
+volumes:
+  pgdata:
+  redisdata:
+  garagemeta:
+  garagedata:
+  caddydata:
+  caddyconfig:
+  buildcache:
