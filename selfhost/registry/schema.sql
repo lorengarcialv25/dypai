@@ -138,3 +138,38 @@ CREATE TABLE IF NOT EXISTS selfhost_domains (
     activated_at TIMESTAMPTZ,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Execution history («logs»). In pool mode the engine writes and reads these
+-- through METRICS_DATABASE_URL (docker-compose.yml points it at this database).
+-- Without it the engine falls back to DATABASE_URL, which pool mode does not
+-- have, and /api/v0/admin/executions failed with ECONNREFUSED 127.0.0.1:5432.
+CREATE TABLE IF NOT EXISTS engine_executions (
+    time          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    user_id       UUID,
+    workflow_id   UUID NOT NULL,
+    status        TEXT NOT NULL,
+    duration_ms   INTEGER,
+    project_id    UUID NOT NULL,
+    endpoint_name TEXT,
+    error_message TEXT,
+    trigger_source TEXT DEFAULT 'api',
+    request_id    TEXT,
+    metadata      JSONB,
+    failure_trace JSONB,
+    environment   TEXT,
+    app_id        UUID
+);
+CREATE INDEX IF NOT EXISTS engine_executions_project_time ON engine_executions (project_id, time DESC);
+CREATE TABLE IF NOT EXISTS engine_logs (
+    time          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    project_id    UUID,
+    execution_id  UUID,
+    request_id    UUID,
+    endpoint_name TEXT,
+    level         TEXT,
+    cat           TEXT,
+    msg           TEXT,
+    meta          JSONB,
+    environment   TEXT
+);
+CREATE INDEX IF NOT EXISTS engine_logs_project_time ON engine_logs (project_id, time DESC);

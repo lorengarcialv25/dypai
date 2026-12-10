@@ -106,6 +106,9 @@ services:
       PORT: "8000"
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       CONFIG_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/dypai_registry
+      # Execution history (logs): pool mode has no DATABASE_URL, so without this
+      # /api/v0/admin/executions failed with ECONNREFUSED 127.0.0.1:5432.
+      METRICS_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/dypai_registry
       PLATFORM_ENCRYPTION_KEY: ${PLATFORM_ENCRYPTION_KEY:?run ./dypai up}
       FREE_MASTER_DB_HOST: postgres
       FREE_MASTER_DB_PASS: ${POSTGRES_PASSWORD}
@@ -128,7 +131,9 @@ services:
       CF_FUNCTIONS_ENABLED: "false"
       DYPAI_COMPUTE_LAB_ENABLED: "false"
       AI_MANAGED_ENABLED: "false"
-      USAGE_TRACKING_ENABLED: "false"
+      # «false» in the cloud sense (no billing); here it only turns on the history
+      # the owner reads as «logs» (executions → dypai_registry, pruned after 14 days).
+      USAGE_TRACKING_ENABLED: "true"
       MANAGED_OAUTH_ENABLED: "false"
       PDF_RENDER_ENABLED: "false"
       # Each app's own SQL runs as its own unprivileged role tenant_<db>

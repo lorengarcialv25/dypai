@@ -11,11 +11,13 @@
  *   POST /panel/api/apps          {name} → create an app
  *   GET  /panel/api/connect       admin URL, MCP download URL and the token
  *   POST /panel/api/token/rotate  new token (the old one stops working)
+ *   GET  /panel/api/data/<app>/{tables,rows,export}   read-only data (data.ts)
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { env, engineFetch, getApp, HttpError, publicUrl, registry, s3, type App } from "../box";
+import { dataApi } from "./data";
 import {
   adminToken, checkLogin, createSession, csrfOk, endSession, getSession, lockedFor, panelUser,
   recordFailure, recordSuccess, rotateAdminToken, sameOrigin, sessionCookie, type Session,
@@ -28,7 +30,7 @@ const ROOT = env("DYPAI_SELFHOST_ROOT", "/selfhost");
 // The panel is a Vite build (selfhost/panel-ui → dist/, copied here by
 // api/Dockerfile): index.html, hashed files under /assets/ and two images.
 // Screens live at real paths (/apps, /dominio/tienda…): those get index.html.
-const SCREEN_RE = /^\/(apps|conectar|servicios|dominio|versiones|mudanza|ayuda)(\/[^/]+)*\/?$/;
+const SCREEN_RE = /^\/(apps|conectar|servicios|dominio|datos|versiones|mudanza|ayuda)(\/[^/]+)*\/?$/;
 const ASSET_RE = /^\/assets\/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.(js|css|woff2|svg|png)$/;
 const FILES = new Set(["/favicon-48.png", "/icon-192.png", "/apple-touch-icon.png", "/dypai-logo.svg"]);
 const TYPES: Record<string, string> = {
@@ -211,6 +213,7 @@ export async function panelApi(req: Request, url: URL, ip: string): Promise<Resp
     await rotateAdminToken();
     return json(await connectInfo());
   }
+  if (path.startsWith("/panel/api/data/") && req.method === "GET") return dataApi(url, json);
   if (path === "/panel/api/settings" && req.method === "GET") {
     return json({ base_domain: env("BASE_DOMAIN", "localhost"), admin_url: adminUrl() });
   }

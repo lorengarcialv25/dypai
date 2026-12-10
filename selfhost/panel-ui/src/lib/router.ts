@@ -3,7 +3,7 @@
 // with #/… still work.
 import { useEffect, useState } from "react";
 
-export const SCREEN_PATHS = ["apps", "conectar", "servicios", "dominio", "versiones", "mudanza", "ayuda"] as const;
+export const SCREEN_PATHS = ["apps", "conectar", "servicios", "dominio", "datos", "versiones", "mudanza", "ayuda"] as const;
 export type ScreenPath = (typeof SCREEN_PATHS)[number];
 
 export interface Route { screen: ScreenPath; params: string[] }

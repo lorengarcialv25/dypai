@@ -1,7 +1,7 @@
 // The frame of every screen: light sidebar (DYPAI web style) on desktop, a
 // top bar with a menu (sheet) on mobile.
 import * as React from "react";
-import { Globe, History, KeyRound, LayoutGrid, LifeBuoy, LogOut, Menu, Moon, Plug, Sun, Truck } from "lucide-react";
+import { Database, Globe, History, KeyRound, LayoutGrid, LifeBuoy, LogOut, Menu, Moon, Plug, Sun, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -16,6 +16,7 @@ export const NAV: { group?: string; items: { path: ScreenPath; label: string; Ic
     { path: "conectar", label: "Conectar tu IA", Icon: Plug },
   ] },
   { group: "De cada app", items: [
+    { path: "datos", label: "Datos", Icon: Database },
     { path: "dominio", label: "Dominios", Icon: Globe },
     { path: "servicios", label: "Servicios y claves", Icon: KeyRound },
     { path: "versiones", label: "Versiones y copias", Icon: History },

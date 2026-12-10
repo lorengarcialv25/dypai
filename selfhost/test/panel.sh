@@ -194,6 +194,57 @@ relogin "$PW"
 code="$(sess GET /panel/api/apps)"
 check "Mis apps: demo, status ok, sizes" [ "$(json '[(a["app"], a["status"], a["db_bytes"] > 0) for a in d]' < "$WORK/out")" = "[('demo', 'ok', True)]" ]
 
+step "Datos: read-only tables of an app"
+relogin "$PW"
+code="$(sess_w POST /v1/apps/demo/sql -d '{"confirm":true,"query":"CREATE TABLE public.clientes (id serial PRIMARY KEY, nombre text, ciudad text, activo boolean, extra jsonb); INSERT INTO public.clientes (nombre, ciudad, activo, extra) SELECT '"'"'Cliente '"'"' || g, CASE WHEN g % 2 = 0 THEN '"'"'Madrid'"'"' ELSE '"'"'Sevilla'"'"' END, g % 3 = 0, '"'"'{\"a\":1}'"'"' FROM generate_series(1, 120) g; INSERT INTO public.clientes (nombre) VALUES ('"'"'=HYPERLINK(1)'"'"'), ('"'"'100%_raro'"'"')"}')"
+check "a test table with 122 rows is created (HTTP $code)" [ "$code" = "200" ]
+code="$(sess GET /panel/api/data/demo/tables)"
+check "tables are listed (HTTP $code)" sh -c '[ "$1" = 200 ] && grep -q "\"clientes\"" "$2"' _ "$code" "$WORK/out"
+check "…with a row count" [ "$(json '[t["rows"] for t in d["tables"] if t["name"]=="clientes"][0]' < "$WORK/out")" -ge 100 ]
+check "the internal schemas are not listed" sh -c '! grep -qiE "\"(user|session|account|endpoints|secrets)\"" "$1"' _ "$WORK/out"
+code="$(sess GET "/panel/api/data/demo/rows?table=clientes&page=1")"
+check "rows are read, 50 a page (HTTP $code)" [ "$code" = "200" ] && check "50 rows and more pages" [ "$(json '(len(d["rows"]), d["has_more"], d["total"])' < "$WORK/out")" = "(50, True, 122)" ]
+check "column names, types and primary key come with it" [ "$(json '(d["columns"][:2], d["types"][:2], d["primary_key"][:2])' < "$WORK/out")" = "(['id', 'nombre'], ['integer', 'text'], [True, False])" ]
+sess GET "/panel/api/data/demo/rows?table=clientes&page=3" >/dev/null
+check "page 3 has the last 22 rows and no more" [ "$(json '(len(d["rows"]), d["has_more"])' < "$WORK/out")" = "(22, False)" ]
+sess GET "/panel/api/data/demo/rows?table=clientes&q=sevilla" >/dev/null
+check "search filters on the server (case-insensitive)" [ "$(json '(d["total"], all(r[2]=="Sevilla" for r in d["rows"]))' < "$WORK/out")" = "(60, True)" ]
+sess GET "/panel/api/data/demo/rows?table=clientes&q=100%25_" >/dev/null
+check "% and _ in the search are literal" [ "$(json 'd["total"]' < "$WORK/out")" = "1" ]
+sess GET "/panel/api/data/demo/rows?table=clientes&q=%27%3B+DROP+TABLE+clientes%3B+--" >/dev/null
+check "an injection in the search is just text (0 results)" [ "$(json 'd["total"]' < "$WORK/out")" = "0" ]
+code="$(sess GET "/panel/api/data/demo/export?table=clientes&q=sevilla")"
+check "CSV downloads (HTTP $code)" sh -c '[ "$1" = 200 ] && grep -qi "^content-type: text/csv" "$2" && grep -qi "^content-disposition: attachment; filename=\"demo-clientes.csv\"" "$2"' _ "$code" "$WORK/hdr"
+check "CSV: header + 60 rows, separator ;" [ "$(wc -l < "$WORK/out" | tr -d ' ')" = "61" ] && check "CSV header" grep -q "id;nombre;ciudad;activo;extra" "$WORK/out"
+sess GET "/panel/api/data/demo/export?table=clientes" >/dev/null
+check "CSV: a cell starting with = is neutralised (Excel formula)" grep -qF "'=HYPERLINK(1)" "$WORK/out"
+for t in auth.user auth/user system.endpoints 'nope' 'clientes;DROP%20TABLE%20clientes' '%22clientes%22' 'information_schema.tables' 'pg_catalog.pg_authid'; do
+  code="$(sess GET "/panel/api/data/demo/rows?table=$t")"
+  check "table «${t}» → 400 (HTTP $code)" [ "$code" = "400" ]
+done
+code="$(sess GET "/panel/api/data/demo/export?table=auth.user")"
+check "exporting the auth schema → 400 (HTTP $code)" [ "$code" = "400" ]
+code="$(sess GET "/panel/api/data/nonexistent/tables")"
+check "an app that does not exist → 404 (HTTP $code)" [ "$code" = "404" ]
+code="$(sess_w POST /panel/api/data/demo/rows -d '{"table":"clientes"}')"
+check "no write verbs on the data API (POST → 404, HTTP $code)" [ "$code" = "404" ]
+sess GET /panel/api/data/demo/tables >/dev/null
+check "and the table is intact" [ "$(json '[t["rows"] for t in d["tables"] if t["name"]=="clientes"][0]' < "$WORK/out")" -ge 100 ]
+for p in "/panel/api/data/demo/tables" "/panel/api/data/demo/rows?table=clientes" "/panel/api/data/demo/export?table=clientes"; do
+  code="$(req GET "$p")"
+  check "without a session GET $p → 401 (HTTP $code)" [ "$code" = "401" ]
+done
+
+step "logs: the execution history works in the box"
+for _ in $(seq 1 3); do curl -s "http://api.demo.localhost:$PORT/api/v0/hello" >/dev/null || true; done
+logs_ok=""
+for _ in $(seq 1 30); do
+  sess GET "/v1/apps/demo/logs?limit=5" >/dev/null
+  [ "$(json 'len(d["executions"])' < "$WORK/out" 2>/dev/null || echo 0)" -ge 1 ] && { logs_ok=1; break; }
+  sleep 2
+done
+check "logs list the runs of the app (no ECONNREFUSED)" [ -n "$logs_ok" ]
+
 step "credentials and secrets never come back"
 relogin "$PW"
 code="$(sess_w POST /v1/apps/demo/credentials -d "{\"name\":\"openai\",\"type\":\"openai\",\"data\":{\"apiKey\":\"$KEY_VALUE\"}}")"

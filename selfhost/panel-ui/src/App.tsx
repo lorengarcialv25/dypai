@@ -13,6 +13,7 @@ import { AppsScreen } from "@/screens/apps";
 import { ConnectScreen } from "@/screens/connect";
 import { ServicesScreen } from "@/screens/services";
 import { DomainScreen } from "@/screens/domain";
+import { DatosScreen } from "@/screens/datos";
 import { VersionsScreen } from "@/screens/versions";
 import { MoveScreen } from "@/screens/move";
 import { HelpScreen } from "@/screens/help";
@@ -23,6 +24,7 @@ const SCREENS: Record<ScreenPath, { title: string; C: React.ComponentType<Screen
   conectar: { title: "Conectar tu IA", C: ConnectScreen },
   servicios: { title: "Servicios y claves", C: ServicesScreen },
   dominio: { title: "Dominios", C: DomainScreen },
+  datos: { title: "Datos", C: DatosScreen },
   versiones: { title: "Versiones y copias", C: VersionsScreen },
   mudanza: { title: "Mudanza desde DYPAI", C: MoveScreen },
   ayuda: { title: "Ayuda", C: HelpScreen },

@@ -245,6 +245,11 @@ async function route(req: Request, ip: string): Promise<Response> {
 await ensureVersionsTable();
 await ensurePanelTables();
 await ensureDomainsTable();
+// The execution history (logs) is kept 14 days: the engine writes to it, nobody else prunes it.
+const pruneHistory = () => registry`DELETE FROM engine_executions WHERE time < now() - interval '14 days'`
+  .then(() => registry`DELETE FROM engine_logs WHERE time < now() - interval '14 days'`).catch(() => {});
+pruneHistory();
+setInterval(pruneHistory, 6 * 3600 * 1000);
 startDomainRechecks();
 const server = Bun.serve({
   port: Number(env("PORT", "8080")),
