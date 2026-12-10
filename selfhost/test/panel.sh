@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end test of the web panel at admin.<domain>/ (api/panel, api/src/panel):
+# End-to-end test of the web panel at admin.<domain>/ (panel-ui, api/src/panel):
 # login, sessions and their expiry, CSRF, lockout per IP, security headers,
 # «Crear app», the token only behind a session, credentials without values,
 # token rotation (the old one stops working in the MCP) and ./dypai panel.
@@ -44,7 +44,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$DIR"
-(cd "$SRC" && tar --exclude=./.env --exclude=./.state --exclude='./apps/*' --exclude=./api/node_modules -cf - .) | (cd "$DIR" && tar -xf -)
+(cd "$SRC" && tar --exclude=./.env --exclude=./.state --exclude='./apps/*' --exclude=./api/node_modules --exclude=./panel-ui/node_modules --exclude=./panel-ui/dist -cf - .) | (cd "$DIR" && tar -xf -)
 export ENGINE_SRC="$(cd "$SRC/../engine" && pwd)"
 export DYPAI_PROJECT="$PROJECT" DYPAI_HTTP_PORT="$PORT" DYPAI_HTTPS_PORT="$((PORT + 363))"
 # Shell variables win over .env in compose interpolation.
@@ -100,8 +100,22 @@ check "CSP: no unsafe-inline / unsafe-eval" not grep -qi "unsafe-" "$WORK/hdr"
 check "X-Frame-Options DENY" grep -qi "^x-frame-options: DENY" "$WORK/hdr"
 check "nosniff + no Server header" sh -c 'grep -qi "^x-content-type-options: nosniff" "$1" && ! grep -qi "^server:" "$1"' _ "$WORK/hdr"
 check "Referrer-Policy and COOP" sh -c 'grep -qi "^referrer-policy:" "$1" && grep -qi "^cross-origin-opener-policy: same-origin" "$1"' _ "$WORK/hdr"
-code="$(req GET /app.js)"
-check "app.js served as JavaScript" sh -c '[ "$1" = 200 ] && grep -qi "^content-type: text/javascript" "$2"' _ "$code" "$WORK/hdr"
+check "the page loads no inline script or style" not grep -qiE "<script>|<script [^>]*>[^<]|<style|style=" "$WORK/out"
+BUNDLE="$(grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' "$WORK/out" | head -1)"
+CSS="$(grep -oE '/assets/index-[A-Za-z0-9_-]+\.css' "$WORK/out" | head -1)"
+code="$(req GET "$BUNDLE")"
+check "the panel's script ($BUNDLE) served as JavaScript, cached for good" sh -c '[ "$1" = 200 ] && grep -qi "^content-type: text/javascript" "$2" && grep -qi "^cache-control:.*immutable" "$2"' _ "$code" "$WORK/hdr"
+code="$(req GET "$CSS")"
+check "its styles served as CSS" sh -c '[ "$1" = 200 ] && grep -qi "^content-type: text/css" "$2"' _ "$code" "$WORK/hdr"
+font="$(grep -oE '/assets/dm-sans-latin-wght-normal-[A-Za-z0-9_-]+\.woff2' "$WORK/out" | head -1)"
+[ -n "$font" ] || font="$(dirname "$CSS")/$(grep -oE 'dm-sans-latin-wght-normal-[A-Za-z0-9_-]+\.woff2' "$WORK/out" | head -1)"
+check "the font is packed in the box, not from a CDN ($font)" sh -c '[ -n "$1" ] && [ "$(curl -s -o /dev/null -w "%{http_code}" "$2$1")" = 200 ] && ! grep -qiE "fonts.googleapis|fonts.gstatic" "$3"' _ "$font" "$ADMIN" "$WORK/out"
+code="$(req GET /dominio/demo/nuevo)"
+check "a screen's own address gives the panel page (HTTP $code)" sh -c '[ "$1" = 200 ] && grep -q "<div id=\"root\">" "$2"' _ "$code" "$WORK/out"
+for p in /assets/../.env /assets/x.ts /nada /index.html; do
+  code="$(req GET "$p")"
+  check "GET $p → 404 (HTTP $code)" [ "$code" = "404" ]
+done
 code="$(req GET /panel/api/apps)"
 check "API answers carry the CSP too, and no-store" sh -c 'grep -qi "^content-security-policy:" "$1" && grep -qi "^cache-control: no-store" "$1"' _ "$WORK/hdr"
 
@@ -140,10 +154,10 @@ check "connect → 200 with the live token" sh -c '[ "$1" = 200 ] && [ "$2" = "$
 check "connect gives the MCP download URL" [ "$(json 'd["mcp_url"]' < "$WORK/out")" = "$ADMIN/dypai-mcp.ts" ]
 code="$(req GET /dypai-mcp.ts)"
 check "dypai-mcp.ts downloadable from the server" sh -c '[ "$1" = 200 ] && grep -q "DYPAI self-host — MCP server" "$2"' _ "$code" "$WORK/out"
-js="$(curl -s "$ADMIN/screens-connect.js")"
-check "the copy blocks name the connection dypai-box (Claude Code, JSON, TOML)" has "$js" "claude mcp add dypai-box" '"dypai-box": {' "[mcp_servers.dypai-box]"
+js="$(curl -s "$ADMIN$BUNDLE")"
+check "the copy blocks name the connection dypai-box (Claude Code, JSON, TOML)" has "$js" "claude mcp add dypai-box" '"dypai-box":' "[mcp_servers.dypai-box]"
 check "the panel explains how to remove the cloud's dypai" has "$js" "claude mcp remove dypai"
-check "no block still adds a server called plain dypai" lacks "$js" "claude mcp add dypai -e" "mcpServers: { dypai:" "[mcp_servers.dypai]"
+check "no block still adds a server called plain dypai" lacks "$js" "claude mcp add dypai -e" "mcpServers:{dypai:" "mcpServers: { dypai:" "[mcp_servers.dypai]"
 
 step "CSRF"
 relogin "$PW"

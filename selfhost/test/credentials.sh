@@ -48,7 +48,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$DIR"
-(cd "$SRC" && tar --exclude=./.env --exclude=./.state --exclude='./apps/*' --exclude=./api/node_modules -cf - .) | (cd "$DIR" && tar -xf -)
+(cd "$SRC" && tar --exclude=./.env --exclude=./.state --exclude='./apps/*' --exclude=./api/node_modules --exclude=./panel-ui/node_modules --exclude=./panel-ui/dist -cf - .) | (cd "$DIR" && tar -xf -)
 # Test-only additions, picked up by `docker compose` automatically: the fake
 # service, and the engine allowed to reach it (its egress guard blocks
 # private addresses otherwise).

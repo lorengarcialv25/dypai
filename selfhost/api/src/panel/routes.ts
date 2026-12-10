@@ -1,7 +1,8 @@
 /**
- * The owner's web panel at admin.<domain>/ (api/panel/: plain HTML + ES
- * modules, no build step). Its own endpoints live under /panel/api/; every
- * other action reuses /v1 with the session cookie + CSRF header (server.ts).
+ * The owner's web panel at admin.<domain>/ (selfhost/panel-ui: React + Vite,
+ * built into the api image and served from PANEL_DIR). Its own endpoints live
+ * under /panel/api/; every other action reuses /v1 with the session cookie +
+ * CSRF header (server.ts).
  *
  *   POST /panel/api/login         {user, password} → cookie + {csrf}
  *   POST /panel/api/logout
@@ -24,19 +25,16 @@ const STATIC_DIR = env("PANEL_DIR", join(import.meta.dir, "..", "..", "panel"));
 const ADMIN_LIB = env("SELFHOST_ADMIN_DIR", "/opt/dypai-api/selfhost-admin");
 const ROOT = env("DYPAI_SELFHOST_ROOT", "/selfhost");
 
-const STATIC: Record<string, string> = {
-  "/": "index.html",
-  "/app.js": "app.js",
-  "/ui.js": "ui.js",
-  "/screens-apps.js": "screens-apps.js",
-  "/screens-connect.js": "screens-connect.js",
-  "/screens-app.js": "screens-app.js",
-  "/screens-more.js": "screens-more.js",
-  "/screens-domain.js": "screens-domain.js",
-  "/domain-providers.js": "domain-providers.js",
-  "/app.css": "app.css",
+// The panel is a Vite build (selfhost/panel-ui → dist/, copied here by
+// api/Dockerfile): index.html, hashed files under /assets/ and two images.
+// Screens live at real paths (/apps, /dominio/tienda…): those get index.html.
+const SCREEN_RE = /^\/(apps|conectar|servicios|dominio|versiones|mudanza|ayuda)(\/[^/]+)*\/?$/;
+const ASSET_RE = /^\/assets\/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.(js|css|woff2|svg|png)$/;
+const FILES = new Set(["/favicon.svg", "/dypai-logo.svg"]);
+const TYPES: Record<string, string> = {
+  html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8",
+  woff2: "font/woff2", svg: "image/svg+xml", png: "image/png",
 };
-const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
 
 /** Headers on every answer of the admin API (Caddy adds HSTS on https). */
 export const SECURITY_HEADERS: Record<string, string> = {
@@ -55,11 +53,16 @@ const json = (data: unknown, status = 200, headers: Record<string, string> = {})
   Response.json(data, { status, headers: { "cache-control": "no-store", ...headers } });
 
 export async function serveStatic(pathname: string): Promise<Response | null> {
-  const file = STATIC[pathname];
-  if (!file) return null;
-  const body = await readFile(join(STATIC_DIR, file));
+  let file: string;
+  let cache = "no-cache";
+  if (pathname === "/" || SCREEN_RE.test(pathname)) file = "index.html";
+  else if (FILES.has(pathname)) file = pathname.slice(1);
+  else if (ASSET_RE.test(pathname)) { file = pathname.slice(1); cache = "public, max-age=31536000, immutable"; }
+  else return null;
+  let body: Buffer;
+  try { body = await readFile(join(STATIC_DIR, file)); } catch { return null; }
   const ext = file.split(".").pop()!;
-  return new Response(body, { headers: { "content-type": TYPES[ext], "cache-control": "no-cache" } });
+  return new Response(body, { headers: { "content-type": TYPES[ext], "cache-control": cache } });
 }
 
 export function clientIp(req: Request, peer: string): string {

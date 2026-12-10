@@ -4,7 +4,9 @@
 // page could be checked (Arsys) there is no link, only the menu's name.
 // **text** = bold. {IP} = this server's address.
 
-export const PROVIDERS = [
+export interface Provider { id: string; name: string; mark: string; steps: string[]; help?: string | null }
+
+export const PROVIDERS: Provider[] = [
   {
     id: "hostinger", name: "Hostinger", mark: "H",
     steps: [

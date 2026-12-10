@@ -1,0 +1,215 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   THE PANEL'S THEME — the only place where a colour is written.
+   Values copied from the DYPAI web (platform/web/src/app/globals.css,
+   «PRIMITIVAS»), so the panel looks like the rest of DYPAI.
+
+   To re-skin the panel: change the primitives (--p-*) or point the
+   semantic tokens below them at other primitives. Contrasts are noted
+   next to each text colour: keep them at 4.5 or more (WCAG AA).
+   Colour is never the only signal: every status also has an icon and words.
+   ═══════════════════════════════════════════════════════════════════════ */
+@import "@fontsource-variable/dm-sans/wght.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* ── Primitives (hex, then the same as an HSL triplet for Tailwind) ── */
+    --p-brand-100: #E8EEFC;
+    --p-brand-400: #6BA5FF;
+    --p-brand-600: #2563EB; /* brand text on white: 5.17 AA */
+    --p-brand-700: #1D4ED8; /* hover: 6.70 */
+    --p-brand-950: #0B1220; /* ink: 18.7 */
+    --p-neutral-0: #FFFFFF;
+    --p-neutral-50: #F7F8F9;  /* sidebar */
+    --p-neutral-100: #F3F4F5;
+    --p-neutral-200: #E6E6E7; /* borders */
+    --p-neutral-500: #6E6F71; /* secondary text: 5.44 AA */
+    --p-neutral-600: #4F5052; /* body: 8.27 */
+    --p-success: #15803D;
+    --p-warning: #B45309;
+    --p-danger: #DC2626;
+
+    --p-brand-100-hsl: 222 77% 95%;
+    --p-brand-300-hsl: 218 100% 79%;
+    --p-brand-400-hsl: 216 100% 71%;
+    --p-brand-600-hsl: 221 83% 53%;
+    --p-brand-700-hsl: 224 76% 48%;
+    --p-brand-950-hsl: 220 49% 8%;
+    --p-neutral-0-hsl: 0 0% 100%;
+    --p-neutral-50-hsl: 210 14% 97%;
+    --p-neutral-100-hsl: 210 9% 96%;
+    --p-neutral-200-hsl: 240 2% 90%;
+    --p-neutral-300-hsl: 220 3% 82%;
+    --p-neutral-400-hsl: 210 1% 65%;
+    --p-neutral-500-hsl: 220 1% 44%;
+    --p-neutral-600-hsl: 220 2% 32%;
+    --p-neutral-700-hsl: 220 2% 25%;
+    --p-neutral-800-hsl: 240 1% 18%;
+    --p-neutral-900-hsl: 210 3% 13%;
+    --p-neutral-950-hsl: 240 2% 8%;
+    --crisp-ink: 21, 21, 22;
+    --brand-700-rgb: 29, 78, 216;
+
+    /* ── Semantic tokens (what the components use) ── */
+    --background: var(--p-neutral-0-hsl);
+    --foreground: var(--p-brand-950-hsl);
+    --body: var(--p-neutral-600-hsl);
+    --card: var(--p-neutral-0-hsl);
+    --card-foreground: var(--p-brand-950-hsl);
+    --popover: var(--p-brand-950-hsl);
+    --popover-foreground: var(--p-neutral-0-hsl);
+    --primary: var(--p-brand-950-hsl);            /* default button: ink */
+    --primary-foreground: var(--p-neutral-0-hsl);
+    --secondary: var(--p-neutral-100-hsl);
+    --secondary-foreground: var(--p-brand-950-hsl);
+    --muted: var(--p-neutral-100-hsl);
+    --muted-foreground: var(--p-neutral-500-hsl);
+    --accent: var(--p-neutral-100-hsl);
+    --accent-foreground: var(--p-brand-950-hsl);
+    --destructive: 0 72% 51%;
+    --destructive-foreground: var(--p-neutral-0-hsl);
+    --border: var(--p-neutral-200-hsl);
+    --input: var(--p-neutral-200-hsl);
+    --ring: var(--p-brand-600-hsl);
+    --radius: 0.625rem;                           /* 10px; the scale is 4·6·8·10·12·16 */
+
+    --sidebar-background: var(--p-neutral-50-hsl);
+    --sidebar-foreground: var(--p-brand-950-hsl);
+    --sidebar-accent: var(--p-neutral-100-hsl);
+    --sidebar-border: var(--p-neutral-200-hsl);
+
+    --brand-accent: var(--p-brand-600-hsl);       /* links, active item */
+    --brand-accent-strong: var(--p-brand-700-hsl); /* text on brand tints: 6.0+ */
+    --btn-brand: var(--p-brand-600-hsl);          /* ONE brand button per screen */
+    --btn-brand-hover: var(--p-brand-700-hsl);
+    --btn-brand-ink: var(--p-neutral-0-hsl);
+
+    /* Status: text a step darker than the DYPAI web's semantic colours, so
+       it keeps AA on its own 10 % tint. */
+    --success: 142 72% 26%;   /* #126E34 on its tint: 5.6 */
+    --warning: 26 90% 32%;    /* #9C4808 on its tint: 5.6 */
+    --danger: 0 72% 42%;      /* #B91E1E on its tint: 5.5 */
+
+    --code-bg: var(--p-brand-950-hsl);
+    --code-fg: 210 14% 92%;
+
+    /* Crisp shadows, as on the DYPAI web. */
+    --shadow-crisp:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.9),
+      inset 0 -1px 0 0 rgba(var(--crisp-ink), 0.05),
+      inset 0 0 0 1px rgba(var(--crisp-ink), 0.13),
+      0 1px 2px -1px rgba(var(--crisp-ink), 0.10),
+      0 2px 4px -2px rgba(var(--crisp-ink), 0.07);
+    --shadow-crisp-accent:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+      inset 0 -1px 0 0 rgba(var(--crisp-ink), 0.18),
+      inset 0 0 0 1px rgba(var(--brand-700-rgb), 0.55),
+      0 1px 2px -1px rgba(var(--brand-700-rgb), 0.32),
+      0 3px 8px -4px rgba(var(--brand-700-rgb), 0.26);
+    --shadow-crisp-card:
+      inset 0 0 0 1px rgba(var(--crisp-ink), 0.08),
+      0 1px 2px -1px rgba(var(--crisp-ink), 0.08),
+      0 4px 10px -6px rgba(var(--crisp-ink), 0.10);
+    --shadow-crisp-raised:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.7),
+      inset 0 0 0 1px rgba(var(--crisp-ink), 0.12),
+      0 6px 16px -10px rgba(var(--crisp-ink), 0.26),
+      0 12px 28px -18px rgba(var(--crisp-ink), 0.20);
+    --shadow-lifted:
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.85),
+      0 0 0 1px rgba(var(--crisp-ink), 0.09),
+      0 1.5px 1px -0.5px rgba(var(--crisp-ink), 0.06),
+      0 3.5px 3px -1.5px rgba(var(--crisp-ink), 0.06),
+      0 6.5px 6px -3px rgba(var(--crisp-ink), 0.055),
+      0 12.5px 12px -6px rgba(var(--crisp-ink), 0.05),
+      0 24.5px 24px -12px rgba(var(--crisp-ink), 0.045);
+  }
+
+  /* Dark theme (the DYPAI web's .dark): follows the computer, or the
+     switch at the bottom of the sidebar. */
+  .dark {
+    --background: var(--p-neutral-900-hsl);
+    --foreground: 210 14% 97%;
+    --body: var(--p-neutral-300-hsl);
+    --card: var(--p-neutral-800-hsl);
+    --card-foreground: 210 14% 97%;
+    --popover: 210 14% 97%;
+    --popover-foreground: var(--p-brand-950-hsl);
+    --primary: 210 14% 97%;
+    --primary-foreground: var(--p-brand-950-hsl);
+    --secondary: var(--p-neutral-700-hsl);
+    --secondary-foreground: 210 14% 97%;
+    --muted: var(--p-neutral-700-hsl);    /* a step above the cards */
+    --muted-foreground: var(--p-neutral-400-hsl); /* 4.6 on --muted, 5.6 on cards */
+    --accent: var(--p-neutral-700-hsl);
+    --accent-foreground: 210 14% 97%;
+    --border: var(--p-neutral-700-hsl);
+    --input: var(--p-neutral-700-hsl);
+    --ring: var(--p-brand-400-hsl);
+    --sidebar-background: var(--p-neutral-950-hsl);
+    --sidebar-foreground: 210 14% 97%;
+    --sidebar-accent: var(--p-neutral-800-hsl);
+    --sidebar-border: var(--p-neutral-800-hsl);
+    --brand-accent: var(--p-brand-400-hsl);
+    --brand-accent-strong: var(--p-brand-300-hsl);
+    --success: 142 60% 62%;
+    --warning: 35 90% 62%;
+    --danger: 0 85% 76%;
+    --code-bg: var(--p-neutral-950-hsl);
+    --crisp-ink: 0, 0, 0;
+    --shadow-crisp:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
+      inset 0 -1px 0 0 rgba(0, 0, 0, 0.30),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.10),
+      0 1px 2px -1px rgba(0, 0, 0, 0.50),
+      0 2px 6px -3px rgba(0, 0, 0, 0.45);
+    --shadow-crisp-card:
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.07),
+      0 1px 2px -1px rgba(0, 0, 0, 0.40),
+      0 4px 12px -7px rgba(0, 0, 0, 0.50);
+    --shadow-crisp-raised:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.09),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.11),
+      0 8px 20px -12px rgba(0, 0, 0, 0.70),
+      0 16px 36px -22px rgba(0, 0, 0, 0.60);
+    --shadow-lifted:
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.10),
+      0 0 0 1px rgba(0, 0, 0, 0.22),
+      0 6.5px 6px -3px rgba(0, 0, 0, 0.10),
+      0 24.5px 24px -12px rgba(0, 0, 0, 0.09);
+  }
+
+  * { @apply border-border; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-background font-sans text-base text-foreground antialiased;
+    font-optical-sizing: auto;
+  }
+  ::selection { background: hsl(var(--brand-accent) / 0.18); }
+  :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+  /* While a dialog is open the page behind it does not scroll. */
+  html:has(dialog[open]) { overflow: hidden; }
+}
+
+@layer components {
+  /* Pressed feel of the DYPAI web's buttons (press-crisp). */
+  .press-crisp {
+    transition: transform 0.14s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.14s cubic-bezier(0.32, 0.72, 0, 1),
+      background-color 0.14s cubic-bezier(0.32, 0.72, 0, 1), color 0.14s;
+  }
+  .press-crisp:active { transform: translateY(0.5px) scale(0.985); }
+  /* Chevron of the native <select> (components/ui/input.tsx). */
+  .select-chevron {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236E6F71' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+  /* Native <dialog> (components/ui/dialog.tsx): backdrop and entry. */
+  dialog.dialog::backdrop { background: rgb(11 18 32 / 0.45); backdrop-filter: blur(2px); }
+  dialog.sheet::backdrop { background: rgb(11 18 32 / 0.35); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

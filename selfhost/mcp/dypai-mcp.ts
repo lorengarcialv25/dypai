@@ -226,7 +226,7 @@ Before something new, read how_to (topics: apps, move_from_cloud, domain, edit_e
 
 // ─── Recipes (how_to) ────────────────────────────────────────────────────────
 
-/** how_to {topic:"domain"}. Same steps and provider menus as the panel («Tu dominio», api/panel/domain-providers.js). */
+/** how_to {topic:"domain"}. Same steps and provider menus as the panel («Dominios», panel-ui/src/lib/domain-providers.ts). */
 const DOMAIN_GUIDE = `Connect the person's own domain (e.g. mitienda.com, also the one they used in DYPAI cloud) to an app. They are not technical: they do not know what DNS is. Say "your domain's settings" or "the records", give them exactly what to type, one step at a time.
 1. Ask which app and which domain ("What is your domain? For example mitienda.com"). add_domain {app, domain}. It cleans what they type and also adds the www version, which redirects to the one they typed. It answers with the records and what the domain points to now (checks[].now, checks[].remove).
 2. Ask "Where did you buy your domain?" and give them the menu for it (below). If they do not know: "Look in your email for the purchase receipt (search for 'dominio' or 'domain'), or type your domain at https://lookup.icann.org and look at 'Registrar'." If the domain's nameservers are at another company (often Cloudflare), the records are changed THERE.

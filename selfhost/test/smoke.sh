@@ -34,7 +34,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$DIR"
-(cd "$SRC" && tar --exclude=./.env --exclude=./.state --exclude='./apps/*' -cf - .) | (cd "$DIR" && tar -xf -)
+(cd "$SRC" && tar --exclude=./.env --exclude=./.state --exclude='./apps/*' --exclude=./panel-ui/node_modules --exclude=./panel-ui/dist -cf - .) | (cd "$DIR" && tar -xf -)
 export ENGINE_SRC="$(cd "$SRC/../engine" && pwd)"
 export DYPAI_PROJECT="$PROJECT" DYPAI_HTTP_PORT="$PORT" DYPAI_HTTPS_PORT="$((PORT + 363))"
 cd "$DIR"

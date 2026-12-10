@@ -62,7 +62,7 @@ export ENGINE_SRC="$(cd "$SRC/../engine" && pwd)"
 export DYPAI_HTTP_PORT="$PORT" DYPAI_HTTPS_PORT="$((PORT + 363))"
 install_copy() {
   mkdir -p "$WORK/$1/selfhost"
-  (cd "$SRC" && tar --exclude=./.env --exclude=./.state --exclude='./apps/*' -cf - .) | (cd "$WORK/$1/selfhost" && tar -xf -)
+  (cd "$SRC" && tar --exclude=./.env --exclude=./.state --exclude='./apps/*' --exclude=./panel-ui/node_modules --exclude=./panel-ui/dist -cf - .) | (cd "$WORK/$1/selfhost" && tar -xf -)
 }
 # Run a script inside a box's admin container (engine image, box env).
 box_bun() {
