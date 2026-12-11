@@ -50,7 +50,10 @@ Luego le pides cosas como *«Enséñame qué apps tengo en mi servidor»* o
 *«Añade una tabla de reservas a mi app tienda»*.
 
 <p align="center">
-  <img src="docs/images/panel-connect-ai.png" width="760" alt="Conectar Claude Code a tu servidor DYPAI">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-connect-ai-dark.png">
+    <img src="docs/images/panel-connect-ai.png" width="760" alt="Conectar Claude Code a tu servidor DYPAI">
+  </picture>
 </p>
 
 ## Qué no incluye

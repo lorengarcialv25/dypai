@@ -51,7 +51,10 @@ or Codex. Then you can ask: *"Show me the apps on my server"* or
 *"Add a bookings table to my shop app"*.
 
 <p align="center">
-  <img src="docs/images/panel-connect-ai.png" width="760" alt="Connecting Claude Code to your DYPAI server">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-connect-ai-dark.png">
+    <img src="docs/images/panel-connect-ai.png" width="760" alt="Connecting Claude Code to your DYPAI server">
+  </picture>
 </p>
 
 ## Architecture
