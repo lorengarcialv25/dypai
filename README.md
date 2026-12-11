@@ -1,6 +1,19 @@
-# DYPAI — self-hosted backend for your apps
+<p align="center">
+  <img src="selfhost/panel-ui/public/dypai-logo.svg" width="72" alt="DYPAI logo">
+</p>
 
-[Español](README.es.md)
+<h1 align="center">DYPAI</h1>
+
+<p align="center"><b>The backend of your apps, on your own server.</b><br>Database, auth, files, cron, hosting and an MCP server for your AI. One Docker Compose.</p>
+
+<p align="center"><a href="README.es.md">Español</a> · <a href="selfhost/README.md">Full guide</a> · <a href="LICENSE">AGPL-3.0</a></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-apps-dark.png">
+    <img src="docs/images/panel-apps.png" width="860" alt="The DYPAI panel: your apps, their domains, services and versions">
+  </picture>
+</p>
 
 DYPAI runs the backend of your apps on **one server you own**: a workflow
 engine for your API endpoints, one Postgres database per app, user auth,
@@ -31,20 +44,30 @@ For a real server with your own domain and HTTPS, backups, email, importing
 an app and connecting your AI assistant, read the full guide:
 [`selfhost/README.md`](selfhost/README.md) (in Spanish for now).
 
+## Connect your AI
+
+The panel walks you through connecting Claude Code, Claude Desktop, Cursor
+or Codex. Then you can ask: *"Show me the apps on my server"* or
+*"Add a bookings table to my shop app"*.
+
+<p align="center">
+  <img src="docs/images/panel-connect-ai.png" width="760" alt="Connecting Claude Code to your DYPAI server">
+</p>
+
 ## Architecture
 
 ```mermaid
 flowchart LR
-  user([Browser / mobile app]) -->|HTTPS 443| caddy
-  ai([Your AI assistant<br/>MCP client]) -->|admin.&lt;domain&gt; + token| api
-  subgraph box [One server · docker compose]
-    caddy[Caddy<br/>TLS, static frontends,<br/>api.&lt;app&gt; / files.&lt;domain&gt;]
-    engine[Engine (Bun)<br/>workflows, auth,<br/>storage, cron, realtime]
-    api[Admin API<br/>pull/push, versions,<br/>migrations, deploy]
-    js[JS runner<br/>app JavaScript,<br/>no keys, no internet]
-    pg[(Postgres 17 + pgvector<br/>registry + 1 DB per app)]
-    kv[(Valkey<br/>cache, rate limits,<br/>cron queue)]
-    s3[(Garage<br/>S3-compatible storage)]
+  user(["Browser / mobile app"]) -->|HTTPS 443| caddy
+  ai(["Your AI assistant<br/>MCP client"]) -->|"admin.your-domain + token"| api
+  subgraph box ["One server · docker compose"]
+    caddy["Caddy<br/>TLS, static frontends,<br/>api.app / files.domain"]
+    engine["Engine (Bun)<br/>workflows, auth,<br/>storage, cron, realtime"]
+    api["Admin API<br/>pull/push, versions,<br/>migrations, deploy"]
+    js["JS runner<br/>app JavaScript,<br/>no keys, no internet"]
+    pg[("Postgres 17 + pgvector<br/>registry + 1 DB per app")]
+    kv[("Valkey<br/>cache, rate limits,<br/>cron queue")]
+    s3[("Garage<br/>S3-compatible storage")]
     caddy --> engine
     caddy --> s3
     caddy --> api
@@ -100,16 +123,14 @@ engine are switched off in `selfhost/docker-compose.yml`:
   the threat model before hosting code you don't trust;
 - server-side rendered frontends (only static `dist/` builds are served).
 
-## Hosted option
-
-Don't want to run a server? A hosted version of DYPAI is available —
-_link and details coming soon_.
-
 ## Development
 
 ```bash
-cd engine && bun install && bun test          # engine unit tests (no cloud needed)
-selfhost/test/all.sh                           # end-to-end: smoke, hardening, import, edit, security (Docker)
+# Engine unit tests (no cloud needed)
+cd engine && bun install && bun test
+
+# End-to-end tests of the box (needs Docker)
+selfhost/test/all.sh
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
@@ -123,6 +144,5 @@ Please report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 DYPAI is free software under the **GNU Affero General Public License v3.0**
 (`AGPL-3.0-only`), see [LICENSE](LICENSE). If you run a modified version as
 a network service, you must offer its source code to its users.
-
 
 Third-party components and their licenses: [NOTICE](NOTICE).

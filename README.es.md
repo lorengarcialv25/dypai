@@ -1,6 +1,19 @@
-# DYPAI — el backend de tus apps, en tu propio servidor
+<p align="center">
+  <img src="selfhost/panel-ui/public/dypai-logo.svg" width="72" alt="DYPAI logo">
+</p>
 
-[English](README.md)
+<h1 align="center">DYPAI</h1>
+
+<p align="center"><b>El backend de tus apps, en tu propio servidor.</b><br>Base de datos, usuarios, ficheros, cron, la web de cada app y un servidor MCP para tu IA. Con un solo Docker Compose.</p>
+
+<p align="center"><a href="README.md">English</a> · <a href="selfhost/README.md">Guía completa</a> · <a href="LICENSE">AGPL-3.0</a></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-apps-dark.png">
+    <img src="docs/images/panel-apps.png" width="860" alt="El panel de DYPAI: tus apps, sus dominios, servicios y versiones">
+  </picture>
+</p>
 
 DYPAI pone el backend de tus apps en **un servidor tuyo**: un motor de
 workflows para los endpoints de tu API, una base de datos Postgres por app,
@@ -30,6 +43,16 @@ La guía completa (dominio propio y HTTPS, copias de seguridad, correo,
 importar una app, conectar tu IA) está en
 [`selfhost/README.md`](selfhost/README.md).
 
+## Conecta tu IA
+
+El panel te guía para conectar Claude Code, Claude Desktop, Cursor o Codex.
+Luego le pides cosas como *«Enséñame qué apps tengo en mi servidor»* o
+*«Añade una tabla de reservas a mi app tienda»*.
+
+<p align="center">
+  <img src="docs/images/panel-connect-ai.png" width="760" alt="Conectar Claude Code a tu servidor DYPAI">
+</p>
+
 ## Qué no incluye
 
 Este repositorio es la caja autoalojada. No incluye el panel web ni el
@@ -39,11 +62,6 @@ Stripe gestionado, el relay de correo (usa tu SMTP o Resend) ni el sandbox
 de JavaScript de la nube: aquí el JavaScript de tus apps corre en un
 contenedor aparte (`jsrunner`) sin claves ni Internet. La caja es para
 **tus** apps: lee [SECURITY.md](SECURITY.md) antes de alojar código ajeno.
-
-## Versión alojada
-
-¿Prefieres no mantener un servidor? Habrá una versión alojada de DYPAI —
-_enlace y detalles próximamente_.
 
 ## Contribuir y seguridad
 
@@ -55,6 +73,5 @@ comunican en privado: [SECURITY.md](SECURITY.md).
 Software libre bajo la **GNU Affero General Public License v3.0**
 (`AGPL-3.0-only`), ver [LICENSE](LICENSE). Si ofreces una versión
 modificada como servicio en red, debes ofrecer su código a sus usuarios.
-
 
 Componentes de terceros y sus licencias: [NOTICE](NOTICE).
