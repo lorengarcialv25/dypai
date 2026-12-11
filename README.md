@@ -44,6 +44,20 @@ For a real server with your own domain and HTTPS, backups, email, importing
 an app and connecting your AI assistant, read the full guide:
 [`selfhost/README.md`](selfhost/README.md) (in Spanish for now).
 
+## Coming from DYPAI cloud?
+
+In DYPAI, open your app → **«Llévate tu app»** (Take your app) → **«Preparar mi app»**
+and paste the message you get into Claude (or the AI you use): it walks you
+through renting a server, installing DYPAI and bringing your app over with its
+data, users and website. To do it yourself, on a fresh Ubuntu server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lorengarcialv25/dypai/main/selfhost/install.sh | sh
+cd /opt/dypai/selfhost && ./dypai import-cloud     # asks for the move code
+```
+
+Every step (in Spanish): [Mudarte desde DYPAI cloud](selfhost/README.md#mudarte-desde-dypai-cloud-con-un-código).
+
 ## Connect your AI
 
 The panel walks you through connecting Claude Code, Claude Desktop, Cursor

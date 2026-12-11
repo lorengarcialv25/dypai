@@ -84,7 +84,7 @@ export function MoveScreen() {
           </CardHeader>
           <CardContent className="space-y-5">
             <Steps>
-              <Step>En DYPAI, entra en tu app, ve a <strong>«Llevarte tu app»</strong> y pulsa <strong>«Preparar mudanza»</strong>.</Step>
+              <Step>En DYPAI, entra en tu app, ve a <strong>«Llévate tu app»</strong> y pulsa <strong>«Preparar mi app»</strong>.</Step>
               <Step>En unos minutos te sale un <strong>código de mudanza</strong> (empieza por dypai-move-). Vale 7 días: trátalo como una contraseña.</Step>
               <Step>
                 <p>Pégalo aquí:</p>

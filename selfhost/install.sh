@@ -1,8 +1,8 @@
 #!/bin/sh
 # DYPAI self-host installer for a fresh Ubuntu / Debian server.
 #
-#   curl -fsSL https://get.dypai.dev/selfhost | sh
-#   curl -fsSL https://get.dypai.dev/selfhost | sh -s -- --domain example.com --email me@example.com
+#   curl -fsSL https://raw.githubusercontent.com/lorengarcialv25/dypai/main/selfhost/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/lorengarcialv25/dypai/main/selfhost/install.sh | sh -s -- --domain example.com --email me@example.com
 #
 # What it does, in order (nothing else):
 #   1. checks it is Linux (Ubuntu/Debian) on x86_64 or arm64 and can use sudo
@@ -25,7 +25,7 @@
 #   --dry-run                   print what would be done, change nothing
 set -eu
 
-# Placeholder until releases are published: the tarball contains selfhost/
+# The package of the latest GitHub release: the tarball contains selfhost/
 # and engine/ at its top level.
 DEFAULT_URL="https://github.com/lorengarcialv25/dypai/releases/latest/download/dypai-selfhost.tar.gz"
 

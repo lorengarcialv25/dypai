@@ -52,7 +52,7 @@ child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initia
 const list = await rpc("tools/list");
 check("tools/list has import_from_cloud", list.result.tools.some((t: any) => t.name === "import_from_cloud"));
 const guide = await call("how_to", { topic: "move_from_cloud" });
-check("how_to move_from_cloud explains the code and the final move", /Preparar mudanza/.test(guide.text) && /NEW code/.test(guide.text));
+check("how_to move_from_cloud explains the code and the final move", /Preparar mi app/.test(guide.text) && /NEW code/.test(guide.text));
 
 const bad = await call("import_from_cloud", { code: "hola" });
 check(`a non-code is refused: ${bad.text.slice(0, 60)}`, bad.isError && /not a DYPAI move code/.test(bad.text));

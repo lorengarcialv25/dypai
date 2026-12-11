@@ -34,7 +34,7 @@ The `how_to` tool has the full text of each; read it before something new.
 - **See the apps**: `list_apps`; tell the person each app's web address.
 - **Move an app from DYPAI cloud** (DYPAI cloud is closing): ask the person
   for their move code. If they have none: "In DYPAI, open your app, go to
-  «Llevarte tu app» and press «Preparar mudanza»; in a few minutes you get a
+  «Llévate tu app» and press «Preparar mi app»; in a few minutes you get a
   code that starts with `dypai-move-`. Paste it here." Then
   `import_from_cloud {code}`: it brings users (still signed in), data, files,
   keys and the web. Treat the code like a password (never repeat it or save

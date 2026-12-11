@@ -107,7 +107,7 @@ cmd_export() {
 }
 
 # ./dypai import-cloud [<code>] [--slug name] [--domain example.com]
-# The move code comes from «Llevarte tu app» in DYPAI cloud. Without it on the
+# The move code comes from «Llévate tu app» in DYPAI cloud. Without it on the
 # command line it is asked hidden (or read from stdin). It reaches the admin API
 # through an environment variable, never as an argument of another process.
 cmd_import_cloud() {
@@ -124,7 +124,7 @@ cmd_import_cloud() {
   if [ -z "$code" ]; then
     if [ -t 0 ]; then read -r -s -p "Move code (dypai-move-…): " code; echo; else code="$(head -n1)"; fi
   fi
-  [ -n "$code" ] || die "usage: ./dypai import-cloud <code>   (the code from «Llevarte tu app» in DYPAI)"
+  [ -n "$code" ] || die "usage: ./dypai import-cloud <code>   (the code from «Llévate tu app» in DYPAI)"
   bold "Moving the app from DYPAI cloud…"
   DYPAI_MOVE_CODE="$code" dc run --rm --no-deps -T \
     -e DYPAI_MOVE_CODE -e DYPAI_URL=http://api:8080 -e DYPAI_TOKEN="$(admin_token)" \

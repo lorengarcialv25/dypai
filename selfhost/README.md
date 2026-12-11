@@ -9,7 +9,7 @@ No hace falta saber programar. Tú das las órdenes en tu idioma y tu Claude (u 
 1. **Consigue un servidor y un dominio.** Un servidor Linux de unos 6 € al mes (Hetzner, OVH, DigitalOcean…) y un dominio, por ejemplo `ejemplo.com`. Mira «Qué necesitas».
 2. **Instala DYPAI.** Entra en el servidor y pega:
    ```bash
-   curl -fsSL https://get.dypai.dev/selfhost | sh
+   curl -fsSL https://raw.githubusercontent.com/lorengarcialv25/dypai/main/selfhost/install.sh | sh
    ```
    Te pide tu dominio y un correo, y al final te dice qué registros crear en el panel de tu dominio (mira «Poner tu dominio») y **la dirección, el usuario y la contraseña de tu panel**. Apunta la contraseña: no se vuelve a enseñar.
 3. **Abre tu panel**: `https://admin.<tu dominio>` (por ejemplo `https://admin.ejemplo.com`), con el usuario y la contraseña que te salieron. Desde ahí lo haces casi todo sin volver al servidor.
@@ -66,7 +66,7 @@ No necesitas instalar nada más: ni Node, ni Postgres, ni nada de programación.
 En un servidor Ubuntu o Debian recién creado, con un solo comando:
 
 ```bash
-curl -fsSL https://get.dypai.dev/selfhost | sh
+curl -fsSL https://raw.githubusercontent.com/lorengarcialv25/dypai/main/selfhost/install.sh | sh
 ```
 
 Instala Docker si falta, descarga DYPAI en `/opt/dypai` y lo arranca. Solo te pregunta dos cosas: **tu dominio** (por ejemplo `ejemplo.com`) y **un correo** para los certificados HTTPS (solo se usa para avisos de caducidad). Al terminar te dice qué registros DNS crear.
@@ -352,14 +352,20 @@ Puedes traer una app que ya tienes en DYPAI cloud, o pasar una app de un servido
 
 ### Mudarte desde DYPAI cloud (con un código)
 
-1. En DYPAI, entra en tu app, ve a **«Llevarte tu app»** y pulsa **«Preparar mudanza»**. En unos minutos te aparece un **código de mudanza** (empieza por `dypai-move-`). Vale 7 días. Trátalo como una contraseña.
-2. Díselo a tu Claude: *«Importa mi app con este código: dypai-move-…»*. O, en el servidor:
+Antes necesitas un servidor con DYPAI instalado (mira «Empieza aquí»: servidor, dominio e instalación). Si no tienes dominio, consigue uno: lo pide la instalación y cuesta unos 10 € al año.
+
+1. En DYPAI, entra en tu app, ve a **«Llévate tu app»** y pulsa **«Preparar mi app»**. En uno o dos minutos te aparece un mensaje para copiar con tu **código de mudanza** (empieza por `dypai-move-`). Vale 7 días. Trátalo como una contraseña.
+2. Pega ese mensaje a tu Claude (u otra IA): sabe hacer el resto. O, en el servidor:
    ```bash
+   cd /opt/dypai/selfhost
    ./dypai import-cloud          # te pide el código sin mostrarlo
    ```
-   El servidor descarga la app, la comprueba, la importa y borra el fichero descargado.
+   El servidor descarga la app, la comprueba, la importa y borra el fichero descargado. La web de la app pasa a hablar con **tu** servidor, no con la nube.
 3. Pruébala en la dirección que te da. Mientras tanto la app **sigue funcionando en la nube**, y lo que la gente haga allí a partir de ahora todavía no está aquí.
-4. **El día del cambio**, en un momento tranquilo: pulsa otra vez «Preparar mudanza», importa el **código nuevo** (la app se actualiza, no se duplica) y justo después apunta tu dominio a este servidor. Lo que entre en la nube entre el código nuevo y el cambio de dominio se pierde: cuanto más seguidos, mejor.
+4. **El día del cambio**, en un momento tranquilo: pulsa «Preparar otra vez», importa el **código nuevo** (la app se actualiza, no se duplica) y justo después apunta tu dominio a este servidor. Lo que entre en la nube entre el código nuevo y el cambio de dominio se pierde: cuanto más seguidos, mejor.
+5. **Si tu app usaba la IA de DYPAI** («IA gestionada»), aquí necesita tu propia clave: mira «Inteligencia artificial con OpenRouter». Los correos de acceso (verificar, cambiar contraseña) también: mira «Correo».
+
+Si algo falla a mitad, vuelve a lanzar la importación con el mismo código: puede usarse varias veces durante esos 7 días.
 
 Si tu servidor no tiene que hablar con la nube de DYPAI de siempre, cambia la dirección con `DYPAI_CLOUD_URL` en `.env`.
 
@@ -484,7 +490,7 @@ Sirve también para **mudarte a otro servidor**: instala DYPAI en el nuevo, copi
 | `admin/commands/import.*`, `export/`, `api/src/importcloud.ts` | `./dypai import` / `import-cloud` / `export` y el exportador de la nube. Formato del fichero: `export/FORMAT.md` |
 | `panel-ui/`, `api/src/panel/` | El panel web (`admin.<dominio>/`): React + Vite + Tailwind con los componentes y el tema de la web de DYPAI (ver `panel-ui/README.md`). Se compila dentro de la imagen del servicio `api`, que lo sirve. Usuario y contraseña (argon2id), sesiones y la clave de la IA viven en `dypai_registry` (`selfhost_panel*`); `.env` guarda una copia de la clave que `./dypai` mantiene al día |
 | `api/`, `mcp/` | API de administración (servicio `api`: pull/push/versiones/deploy) y el cliente MCP/CLI de un solo fichero. `api/vendor/backend-compiler` es el compilador de la nube copiado con `api/vendor-compiler.sh` |
-| `install.sh` | Instalador para Ubuntu/Debian (`--dry-run` enseña lo que haría). La URL del paquete es provisional (`DYPAI_PACKAGE_URL`) |
+| `install.sh` | Instalador para Ubuntu/Debian (`--dry-run` enseña lo que haría). Descarga el paquete de la última versión publicada en GitHub (`DYPAI_PACKAGE_URL` para otra) |
 | `lib/ops.sh` | `mail`, `backup`, `restore`, `doctor` (bash; las copias de ficheros usan `rclone/rclone` en un contenedor) |
 | `admin/lib/tenant-role.ts` | Rol `tenant_<bd>` por app: el script de la nube (`registry/provision_tenant_sql_role.sql`, copiado tal cual) y la contraseña derivada de `PROJECT_SQL_ROLE_SECRET`. El motor corre con `PROJECT_SQL_ROLE_MODE=enforce` |
 | `admin/lib/domains-core.ts`, `api/src/domains.ts`, `panel-ui/src/screens/domain.tsx` | Dominio propio por app (tabla `selfhost_domains`): limpiar lo escrito, `www`↔sin `www`, DNS público (`PUBLIC_DNS`, por defecto 1.1.1.1/8.8.8.8/9.9.9.9) contra `PUBLIC_IP` (o api.ipify.org), activación, re-comprobación cada `DOMAIN_RECHECK_SECONDS` (300; tras dos días, cada hora) y el asistente del panel (`panel-ui/src/lib/domain-providers.ts`: menús por empresa) |

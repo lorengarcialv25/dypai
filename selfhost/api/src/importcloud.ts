@@ -1,6 +1,6 @@
 /**
  * Import an app from DYPAI cloud with a move code (`dypai-move-<token>.<passphrase>`,
- * from «Llevarte tu app» in the DYPAI dashboard). Used by the MCP tool
+ * from «Llévate tu app» in the DYPAI dashboard). Used by the MCP tool
  * import_from_cloud and by `./dypai import-cloud`.
  *
  *   POST /v1/import-cloud        {code, app?, domain?}  → 202 {job}
@@ -33,7 +33,7 @@ if (env("STORAGE_MODE", "bundled") === "bundled" && !process.env.S3_INTERNAL_END
 
 export function parseMoveCode(code: unknown): { token: string; passphrase: string } {
   const m = CODE_RE.exec(String(code ?? "").trim());
-  if (!m) throw new HttpError(400, "that is not a DYPAI move code (it looks like dypai-move-…); copy it again from «Llevarte tu app» in DYPAI");
+  if (!m) throw new HttpError(400, "that is not a DYPAI move code (it looks like dypai-move-…); copy it again from «Llévate tu app» in DYPAI");
   return { token: m[1], passphrase: m[2] };
 }
 

@@ -6,7 +6,7 @@ One file per app. Written by `selfhost/export/export.ts` (from DYPAI cloud) or
 
 ## Move codes (DYPAI cloud → box)
 
-«Llevarte tu app» in the dashboard runs the exporter as a Kubernetes Job that
+«Llévate tu app» in the dashboard runs the exporter as a Kubernetes Job that
 uploads the bundle to a private R2 key (`DYPAI_BUNDLE_UPLOAD_URL`, presigned
 PUT) and gives the person a code `dypai-move-<token>.<passphrase>`
 (base64url parts). The box sends the token in `Authorization: Bearer` to

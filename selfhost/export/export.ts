@@ -19,7 +19,7 @@
  *   [DYPAI_BUNDLE_UPLOAD_URL=<presigned PUT URL>]   upload the bundle there, then delete the local file
  *   bun export.ts --project <uuid> [--out app.dypai] [--no-storage] [--no-frontend]
  *
- * «Llevarte tu app» (Core API, app/services/app_move/) runs this image as a
+ * «Llévate tu app» (Core API, app/services/app_move/) runs this image as a
  * Kubernetes Job per request with DYPAI_BUNDLE_UPLOAD_URL pointing at a private
  * R2 key; the passphrase and the URL come from an ephemeral Secret. Neither is
  * ever printed.

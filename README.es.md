@@ -43,6 +43,20 @@ La guía completa (dominio propio y HTTPS, copias de seguridad, correo,
 importar una app, conectar tu IA) está en
 [`selfhost/README.md`](selfhost/README.md).
 
+## ¿Vienes de DYPAI cloud?
+
+En DYPAI, entra en tu app → **«Llévate tu app»** → **«Preparar mi app»** y
+pega el mensaje que te sale en tu Claude (o la IA que uses): te guía para
+alquilar un servidor, instalar DYPAI y traer tu app con sus datos, usuarios y
+web. Si prefieres hacerlo tú, en un servidor Ubuntu nuevo:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lorengarcialv25/dypai/main/selfhost/install.sh | sh
+cd /opt/dypai/selfhost && ./dypai import-cloud     # te pide el código de mudanza
+```
+
+Todos los pasos: [Mudarte desde DYPAI cloud](selfhost/README.md#mudarte-desde-dypai-cloud-con-un-código).
+
 ## Conecta tu IA
 
 El panel te guía para conectar Claude Code, Claude Desktop, Cursor o Codex.
