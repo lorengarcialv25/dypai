@@ -15,7 +15,7 @@ Todo funciona con Docker Compose. Sin Kubernetes y sin cuenta en ninguna nube.
 En una máquina con Docker (Linux o macOS; 4 GB de RAM como mínimo, mejor 8):
 
 ```bash
-git clone https://github.com/dypai/dypai.git dypai && cd dypai/selfhost
+git clone https://github.com/lorengarcialv25/dypai.git dypai && cd dypai/selfhost
 ./dypai up              # la primera vez construye las imágenes y crea .env con claves aleatorias
 ./dypai new-app tienda  # crea una app llamada "tienda"
 ```

@@ -19,7 +19,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dypai/dypai.git",
+    "url": "git+https://github.com/lorengarcialv25/dypai.git",
     "directory": "selfhost/api/vendor/backend-compiler"
   },
   "dependencies": {

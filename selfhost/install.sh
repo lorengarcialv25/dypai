@@ -27,7 +27,7 @@ set -eu
 
 # Placeholder until releases are published: the tarball contains selfhost/
 # and engine/ at its top level.
-DEFAULT_URL="https://github.com/dypai/dypai/releases/latest/download/dypai-selfhost.tar.gz"
+DEFAULT_URL="https://github.com/lorengarcialv25/dypai/releases/latest/download/dypai-selfhost.tar.gz"
 
 DOMAIN="${DYPAI_DOMAIN:-}"
 EMAIL="${ACME_EMAIL:-}"

@@ -15,7 +15,7 @@ Everything runs with Docker Compose. No Kubernetes, no cloud account.
 On a machine with Docker (Linux or macOS; 4 GB of RAM minimum, 8 GB better):
 
 ```bash
-git clone https://github.com/dypai/dypai.git dypai && cd dypai/selfhost
+git clone https://github.com/lorengarcialv25/dypai.git dypai && cd dypai/selfhost
 ./dypai up              # first run builds the images and writes .env with random secrets
 ./dypai new-app shop    # creates an app called "shop"
 ```
