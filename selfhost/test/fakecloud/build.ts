@@ -117,7 +117,10 @@ async function buildCloud(slug: string) {
   const key = "c" + crypto.randomBytes(20).toString("hex").slice(0, 39);
   const prefix = `${slug}/releases/${key}`;
   await fe.write(`${prefix}/index.html`, `<!doctype html><html><head><script src="/assets/app.js"></script></head><body><h1>${env("FRONTEND_MARKER")}</h1></body></html>`, { type: "text/html" });
-  await fe.write(`${prefix}/assets/app.js`, `console.log("release ${key}");`, { type: "text/javascript" });
+  // A cloud build has the cloud API address compiled in (the SDK's baseUrl).
+  await fe.write(`${prefix}/assets/app.js`,
+    `console.log("release ${key}");const api="https://${pid}.dypai.dev",eng="https://${pid}.engine.dypai.example";`,
+    { type: "text/javascript" });
   await fe.write(`${slug}/index.html`, "<h1>OLD LEGACY TREE</h1>", { type: "text/html" });
   const [rel] = await cp`
     INSERT INTO frontend_releases (project_id, subdomain, release_key, prefix, status, files_count, size_bytes)

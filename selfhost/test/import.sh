@@ -106,7 +106,7 @@ fcpsql() { docker exec -i "${RUN}-fc-pg" psql -U postgres -v ON_ERROR_STOP=1 -qA
 fcpsql -c "CREATE DATABASE controlplane"
 fcpsql -d controlplane < "$SRC/test/fakecloud/controlplane.sql" >/dev/null
 # The cloud's per-project roles (stripped on import).
-fcpsql -c "CREATE ROLE studio_sql NOLOGIN; CREATE ROLE tenant_shop NOLOGIN; CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN; CREATE ROLE authenticator NOINHERIT LOGIN"
+fcpsql -c "CREATE ROLE cnpg_pooler_pgbouncer NOLOGIN; CREATE ROLE studio_sql NOLOGIN; CREATE ROLE tenant_shop NOLOGIN; CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN; CREATE ROLE authenticator NOINHERIT LOGIN"
 ok "fake cloud up (network $NET)"
 
 # ─── 2. box A = the cloud engine; real users, sessions, files ───────────────
@@ -152,6 +152,12 @@ ALTER TABLE system.schedules DROP COLUMN sync_attempts;
 -- What the exporter needs in production: read everything, bypass RLS (pg_dump
 -- refuses to dump RLS tables otherwise), write nothing.
 CREATE ROLE exporter_ro LOGIN BYPASSRLS PASSWORD 'ro-pass' IN ROLE pg_read_all_data;
+-- What CloudNativePG's pooler puts in every cloud database: its password
+-- lookup. It is cloud infrastructure; the import must leave it behind.
+CREATE FUNCTION public.user_search(uname text) RETURNS TABLE (usename name, passwd text)
+  LANGUAGE sql SECURITY DEFINER AS 'SELECT usename, passwd FROM pg_catalog.pg_shadow WHERE usename=$1;';
+REVOKE ALL ON FUNCTION public.user_search(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.user_search(text) TO cnpg_pooler_pgbouncer;
 SQL
 (cd "$A" && docker network connect --alias fc-pg "${PA}_default" "${RUN}-fc-pg" && docker network connect --alias fc-r2 "${PA}_default" "${RUN}-fc-r2")
 box_bun "$A" "$PA" /selfhost/test/fakecloud/build.ts build-cloud shop | sed 's/^/     /'
@@ -163,7 +169,7 @@ ok "box A deleted (the app now only exists in the fake cloud)"
 
 # ─── 4. export from the fake cloud (read-only user) ─────────────────────────
 step "export.ts against the fake cloud (read-only DB user), uploading like the Core's Job"
-# The fake Core API + R2 of «Llevarte tu app» (test/fakecore.ts).
+# The fake Core API + R2 of «Llévate tu app» (test/fakecore.ts).
 mkdir -p "$WORK/fakecore"
 # Its own network (outlives the fake cloud's); joined to the others as "fakecore".
 docker network create "${RUN}-corenet" >/dev/null
@@ -239,6 +245,9 @@ out="$(curl -fsS -X POST "$API/api/v0/download" -H "authorization: Bearer $NEW_J
 got="$(curl -fsS "$(echo "$out" | json 'd["signed_url"]')")"
 check "file uploaded in the cloud downloads from box B storage" [ "$got" = "$(cat "$WORK/file.txt")" ]
 check "frontend served (the cloud's live release)" sh -c "curl -fsS '$WEB/' | grep -q '$MARKER' && curl -fsS '$WEB/some/route' | grep -q '$MARKER' && curl -fsS '$WEB/assets/app.js' | grep -q release"
+check "frontend calls this box's API, not the cloud's (address rewritten)" \
+  sh -c "js=\"\$(curl -fsS '$WEB/assets/app.js')\"; echo \"\$js\" | grep -q '$API' && ! echo \"\$js\" | grep -qE 'dypai\.dev|engine\.dypai\.example'"
+check "the cloud's pooler lookup was left behind" [ "$(bpsql -d app_shop -c "SELECT count(*) FROM pg_proc WHERE proname = 'user_search'")" = "0" ]
 check "provider_bucket rewritten to this box's buckets" [ "$(bpsql -d app_shop -c "SELECT string_agg(DISTINCT provider_bucket, ',') FROM storage.buckets")" = "dypai-private,dypai-public" ]
 check "older schema completed (system.pdf_documents, schedules.sync_attempts)" [ "$(bpsql -d app_shop -c "SELECT (to_regclass('system.pdf_documents') IS NOT NULL)::text || (SELECT count(*) FROM information_schema.columns WHERE table_schema='system' AND table_name='schedules' AND column_name='sync_attempts')")" = "true1" ]
 check "cloud roles stripped (no tenant_shop / studio_sql left)" [ "$(bpsql -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('tenant_shop','studio_sql')")" = "0" ]

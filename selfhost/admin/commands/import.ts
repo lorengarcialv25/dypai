@@ -19,7 +19,7 @@
  */
 import postgres from "postgres";
 import crypto from "node:crypto";
-import { chownSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, statSync } from "node:fs";
+import { chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, statSync } from "node:fs";
 import {
   BOX_EXTENSIONS, BUNDLE_FORMAT, BUNDLE_FORMAT_VERSION, EXPORTER_VERSION, STANDARD_ROLES, checkPassphrase,
   collectProjectFacts, downloadPrefix, openKeys, platformSeal, platformValue, s3Client, safeRelPath, sealKeys,
@@ -279,6 +279,26 @@ async function planSeedOnTop(db: postgres.Sql, dir: string) {
   return stats;
 }
 
+/**
+ * DYPAI cloud puts `public.user_search(text)` in every app database: the
+ * connection pooler's password lookup (SECURITY DEFINER, reads pg_shadow).
+ * It is infrastructure of the cloud, not part of the app, and a box has no
+ * pooler. Restored with --no-privileges it would be executable by everyone,
+ * so the per-app SQL role check rightly refuses the database. Drop it, but
+ * only that exact function: an app's own `user_search` stays.
+ */
+export async function dropCloudPoolerLookup(db: postgres.Sql): Promise<boolean> {
+  const rows = await db`
+    SELECT 1
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public' AND p.proname = 'user_search'
+       AND p.pronargs = 1 AND p.proargtypes[0] = 'pg_catalog.text'::pg_catalog.regtype
+       AND p.prosecdef AND p.prosrc ~* '\\mpg_shadow\\M'`;
+  if (rows.length) await db.unsafe("DROP FUNCTION public.user_search(text)");
+  if (rows.length) say("  removed DYPAI cloud's pooler lookup (not used on this server)");
+  return rows.length > 0;
+}
+
 export async function importPostRestore(args: string[]) {
   const dir = bundleDir(args[0]);
   const plan = readPlan(dir);
@@ -294,6 +314,7 @@ export async function importPostRestore(args: string[]) {
       const [has] = await db`SELECT 1 FROM pg_roles WHERE rolname = ${r}`;
       if (has) await db.unsafe(`DROP OWNED BY "${r}"`);
     }
+    if (m.source.kind === "cloud") await dropCloudPoolerLookup(db);
     const stats = await planSeedOnTop(db, dir);
     say(`  schema: +${stats.tables} table(s), +${stats.columns} column(s), +${stats.functions} function(s) from this box's app template`);
   } finally {
@@ -310,6 +331,58 @@ export async function importPostRestore(args: string[]) {
   }
 }
 
+/** Hosts where DYPAI cloud served this app's API (baked into a built frontend). */
+export function cloudApiHosts(m: Manifest, pid: string): string[] {
+  const hosts = new Set<string>();
+  if (m.source.kind === "cloud") {
+    hosts.add(`${pid}.dypai.dev`);
+    hosts.add(`${pid}.dypai.app`);
+  }
+  try {
+    if (m.domains?.engine_url) hosts.add(new URL(m.domains.engine_url).host);
+  } catch {}
+  return [...hosts];
+}
+
+const TEXT_ASSET = /\.(m?js|cjs|html?|css|json|map|txt|webmanifest|svg)$/i;
+
+/**
+ * A frontend built in DYPAI cloud has the cloud API address compiled in, so
+ * once moved it would keep reading and writing the cloud copy of the data (and
+ * break when the cloud is gone). Point it at this server's API instead. The
+ * precompressed copies (.gz/.br) of a rewritten file are removed: they would
+ * still hold the old address. Returns how many files changed.
+ */
+export function repointFrontend(distDir: string, oldHosts: string[], newUrl: string): number {
+  const target = new URL(newUrl);
+  const httpTo = `${target.protocol}//${target.host}`;
+  const wsTo = `${target.protocol === "https:" ? "wss:" : "ws:"}//${target.host}`;
+  const pairs: [string, string][] = [];
+  for (const h of oldHosts) {
+    if (!h || h === target.host) continue;
+    pairs.push([`https://${h}`, httpTo], [`http://${h}`, httpTo], [`wss://${h}`, wsTo], [`ws://${h}`, wsTo]);
+  }
+  if (!pairs.length) return 0;
+  let changed = 0;
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const f = `${d}/${e.name}`;
+      if (e.isDirectory()) { walk(f); continue; }
+      if (!e.isFile() || !TEXT_ASSET.test(e.name)) continue;
+      const before = readFileSync(f, "utf8");
+      let after = before;
+      for (const [from, to] of pairs) after = after.split(from).join(to);
+      if (after === before) continue;
+      writeFileSync(f, after);
+      rmSync(`${f}.gz`, { force: true });
+      rmSync(`${f}.br`, { force: true });
+      changed++;
+    }
+  };
+  walk(distDir);
+  return changed;
+}
+
 // ─── 3. finish ───────────────────────────────────────────────────────────────
 
 export async function importFinish(args: string[], deps: Deps) {
@@ -322,7 +395,18 @@ export async function importFinish(args: string[], deps: Deps) {
   const pk = platformKey();
   if (!pk) throw new Error("PLATFORM_ENCRYPTION_KEY missing");
 
-  await applyTenantRole(dbName);
+  try {
+    await applyTenantRole(dbName);
+  } catch (e) {
+    // A new app is not registered yet: take its database away too, so the
+    // import can simply be run again once the reason is fixed.
+    if (plan.MODE !== "update") {
+      const reg = connect("postgres");
+      try { await reg.unsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`); } finally { await reg.end(); }
+      throw new Error(`${(e as Error).message.replace(/ It was restored.*$/, "")} Nothing was installed; you can run the import again.`);
+    }
+    throw e;
+  }
 
   say("- registry rows + keys (re-encrypted with this server's key)");
   const reg = connect("dypai_registry");
@@ -396,6 +480,9 @@ export async function importFinish(args: string[], deps: Deps) {
     mkdirSync(`${ROOT}/apps/${slug}`, { recursive: true });
     rmSync(`${dist}.new`, { recursive: true, force: true });
     cpSync(`${dir}/frontend/dist`, `${dist}.new`, { recursive: true });
+    const apiUrl = deps.publicUrl(`api.${domain}`);
+    const moved = repointFrontend(`${dist}.new`, cloudApiHosts(m, pid), apiUrl);
+    if (moved) say(`- frontend: ${moved} file(s) now call this server (${apiUrl}) instead of DYPAI cloud`);
     rmSync(`${dist}.old`, { recursive: true, force: true });
     if (existsSync(dist)) renameSync(dist, `${dist}.old`);
     renameSync(`${dist}.new`, dist);
