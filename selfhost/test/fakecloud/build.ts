@@ -105,6 +105,14 @@ async function buildCloud(slug: string) {
       const f = src.file(o.key);
       await dst.write(o.key, await f.arrayBuffer(), { type: (await f.stat()).type });
       copied++;
+      // A key that is both a file and a "folder", as R2 allows and a disk does
+      // not (a real app had downloads/fr/certificado.pdf and .../certificado.pdf/1-….pdf).
+      if (o.key.endsWith("/docs/factura.txt")) {
+        const dir = o.key.slice(0, -"factura.txt".length);
+        await dst.write(`${dir}cert.pdf`, "CERT-FILE", { type: "application/pdf" });
+        await dst.write(`${dir}cert.pdf/1.pdf`, "CERT-INNER", { type: "application/pdf" });
+        copied += 2;
+      }
     }
   }
   // The cloud project DB points at the cloud's physical buckets.
@@ -132,7 +140,20 @@ async function buildCloud(slug: string) {
   console.log(`fake cloud: project ${pid}, ${copied} object(s) copied, release ${key}`);
 }
 
+/** Prints `<key suffix>=<bytes>` for the file/folder clash objects in this box's storage. */
+async function clashObjects() {
+  const boxS3 = { endpoint: env("S3_ENDPOINT"), region: env("S3_REGION"), accessKeyId: env("S3_ACCESS_KEY_ID"), secretAccessKey: env("S3_SECRET_ACCESS_KEY") };
+  for (const b of [env("S3_BUCKET_PRIVATE"), env("S3_BUCKET_PUBLIC")]) {
+    const c = s3Client(boxS3, b);
+    for await (const o of listKeys(c, "")) {
+      const m = o.key.match(/\/docs\/(cert\.pdf(?:\/1\.pdf)?)$/);
+      if (m) console.log(`${m[1]}=${await c.file(o.key).text()}`);
+    }
+  }
+}
+
 const [cmd, slug] = process.argv.slice(2);
 if (cmd === "prepare-source") await prepareSource(slug);
 else if (cmd === "build-cloud") await buildCloud(slug);
-else { console.error("usage: build.ts prepare-source|build-cloud <slug>"); process.exit(2); }
+else if (cmd === "clash-objects") await clashObjects();
+else { console.error("usage: build.ts prepare-source|build-cloud <slug> | clash-objects"); process.exit(2); }

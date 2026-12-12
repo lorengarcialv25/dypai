@@ -7,7 +7,7 @@
  * exporter must run outside the engine image. See selfhost/export/FORMAT.md.
  */
 import crypto from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export const BUNDLE_FORMAT = "dypai-app-bundle";
@@ -156,7 +156,12 @@ export function openKeys(sealed: string, passphrase: string, projectId: string):
 
 export interface Warning { code: string; message: string }
 
-export interface StorageIndexEntry { bucket: string; path: string; size: number; content_type?: string }
+/**
+ * `file` (optional): where the bytes are inside `storage/<bucket>/`, when not at
+ * `path`. Object storage allows a key that is both a file and a "folder"
+ * (`a.pdf` and `a.pdf/1.pdf`); a disk does not, so those go elsewhere.
+ */
+export interface StorageIndexEntry { bucket: string; path: string; size: number; content_type?: string; file?: string }
 
 export interface Manifest {
   format: typeof BUNDLE_FORMAT;
@@ -308,7 +313,9 @@ export async function collectProjectFacts(q: Query): Promise<ProjectFacts> {
   };
 
   if ((features.uses_npm as string[]).length) warn("npm_imports", `Endpoints import npm: packages and will fail in the box: ${(features.uses_npm as string[]).join(", ")}`);
-  if ((features.uses_compute as string[]).length) warn("compute", `Endpoints run on DYPAI Compute/Cloudflare (no runtime in the box): ${(features.uses_compute as string[]).join(", ")}`);
+  // uses_compute stays in the manifest as a fact, without a warning: the box
+  // runs those endpoints' code in its own jsrunner (checked with a real cloud
+  // export, 12-dic-2026).
   if ((features.uses_managed_ai as string[]).length) warn("managed_ai", `AI nodes use DYPAI-managed AI; give them your own key (credential) or they fail: ${(features.uses_managed_ai as string[]).join(", ")}`);
   if ((features.uses_dypai_mail as string[]).length) warn("dypai_mail", `Endpoints send mail with DYPAI Mail (cloud only); switch them to SMTP/Resend: ${(features.uses_dypai_mail as string[]).join(", ")}`);
   if ((features.uses_managed_pdf as string[]).length) warn("managed_pdf", `Endpoints use the managed PDF/DOCX renderer (off in the box): ${(features.uses_managed_pdf as string[]).join(", ")}`);
@@ -346,6 +353,36 @@ export async function run(cmd: string[], opts: { env?: Record<string, string>; c
   return out;
 }
 
+// ─── Project database URL (cloud exporter) ────────────────────────────────────
+// Cloud projects live in several Postgres clusters: projects.pg_cluster_name
+// (empty/NULL = the shared one, like Core). For each project:
+//   1. PROJECT_DATABASE_URL_<CLUSTER> (upper case, non-alphanumerics → "_"),
+//      e.g. PROJECT_DATABASE_URL_DYPAI_POSTGRES_FREE, when that cluster needs
+//      its own host or password;
+//   2. else PROJECT_DATABASE_URL with {cluster} and {db} replaced, e.g.
+//      postgresql://ro:…@{cluster}-rw.default.svc.cluster.local:5432/{db}.
+
+export const DEFAULT_PG_CLUSTER = "dypai-postgres-free";
+
+export function clusterEnvName(cluster: string): string {
+  return `PROJECT_DATABASE_URL_${cluster.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+}
+
+export function projectDatabaseUrl(
+  env: Record<string, string | undefined>,
+  cluster: string | null | undefined,
+  db: string,
+): string {
+  const name = String(cluster || "").trim() || DEFAULT_PG_CLUSTER;
+  // It ends up in a host name: refuse anything that is not a Kubernetes-style name.
+  if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(name)) throw new Error(`invalid pg_cluster_name '${name}'`);
+  const specific = (env[clusterEnvName(name)] || "").trim();
+  const template = specific || (env.PROJECT_DATABASE_URL || "").trim();
+  if (!template) throw new Error(`PROJECT_DATABASE_URL (or ${clusterEnvName(name)}) is required`);
+  if (!template.includes("{db}")) throw new Error("the project database URL must contain {db}");
+  return template.split("{cluster}").join(name).split("{db}").join(encodeURIComponent(db));
+}
+
 // ─── S3 (Bun's built-in client: works against R2, Garage, any S3) ─────────────
 
 export interface S3Conf { endpoint: string; region?: string; accessKeyId: string; secretAccessKey: string }
@@ -370,27 +407,83 @@ export async function* listKeys(client: any, prefix: string): AsyncGenerator<{ k
   }
 }
 
-/** Downloads every object under `prefix` to `destDir/<key minus prefix>`. */
+/** Where files whose key cannot be a path on disk go, inside a bucket's folder. */
+export const CLASHING_OBJECTS_DIR = ".dypai-objects";
+
+/**
+ * Local file for an object: its own path, unless the disk cannot hold it
+ * there (a file where a folder is needed, or the other way round). Object
+ * storage allows `a.pdf` and `a.pdf/1.pdf` side by side; a disk does not.
+ */
+export function localPathFor(destDir: string, rel: string, seq: number): { path: string; file?: string } {
+  const parts = rel.split("/");
+  let clash = parts[0] === CLASHING_OBJECTS_DIR;
+  for (let i = 1; i < parts.length && !clash; i++) {
+    const ancestor = `${destDir}/${parts.slice(0, i).join("/")}`;
+    if (existsSync(ancestor) && !statSync(ancestor).isDirectory()) clash = true;
+  }
+  if (!clash && existsSync(`${destDir}/${rel}`)) clash = true; // already a folder (or a duplicate key)
+  if (!clash) return { path: `${destDir}/${rel}` };
+  const file = `${CLASHING_OBJECTS_DIR}/${seq}`;
+  return { path: `${destDir}/${file}`, file };
+}
+
+/** Objects downloaded at once (env DYPAI_DOWNLOAD_CONCURRENCY, 1..64). */
+function downloadConcurrency(): number {
+  const n = Number(process.env.DYPAI_DOWNLOAD_CONCURRENCY || 16);
+  return Number.isFinite(n) ? Math.min(64, Math.max(1, Math.floor(n))) : 16;
+}
+
+/**
+ * Downloads every object under `prefix` to `destDir/<key minus prefix>`, or to
+ * `destDir/<file>` when that path cannot exist on disk (returned as `file`).
+ *
+ * Paths are chosen one by one in listing order, as if downloads ran one at a
+ * time: each chosen path is reserved on disk with an empty file before the
+ * next is chosen, so clashes resolve the same way. The bytes then download
+ * several at a time: apps with thousands of small files spend most of the
+ * time waiting on each request, not moving bytes.
+ */
 export async function downloadPrefix(
   client: any,
   prefix: string,
   destDir: string,
   opts: { skip?: (rel: string) => boolean; withType?: boolean } = {},
-): Promise<{ rel: string; size: number; content_type?: string }[]> {
-  const out: { rel: string; size: number; content_type?: string }[] = [];
+): Promise<{ rel: string; size: number; content_type?: string; file?: string }[]> {
+  const out: { rel: string; size: number; content_type?: string; file?: string }[] = [];
+  const limit = downloadConcurrency();
+  const running = new Set<Promise<void>>();
+  let failure: unknown = null;
+  let done = 0;
+  const fetchOne = async (key: string, path: string, entry: (typeof out)[number]) => {
+    const f = client.file(key);
+    if (opts.withType) {
+      try { entry.content_type = (await f.stat()).type || undefined; } catch {}
+    }
+    await Bun.write(path, f);
+    done++;
+    if (done % 2000 === 0) console.log(`    ${done} files`);
+  };
   for await (const o of listKeys(client, prefix)) {
+    if (failure) break;
     const relRaw = o.key.slice(prefix.length);
     if (!relRaw || relRaw.endsWith("/")) continue;
     if (opts.skip?.(relRaw)) continue;
     const rel = safeRelPath(relRaw);
-    const f = client.file(o.key);
-    let content_type: string | undefined;
-    if (opts.withType) {
-      try { content_type = (await f.stat()).type || undefined; } catch {}
-    }
-    mkdirSync(dirname(`${destDir}/${rel}`), { recursive: true });
-    await Bun.write(`${destDir}/${rel}`, f);
-    out.push({ rel, size: o.size, content_type });
+    // Objects listed after a clash keep their own path when they can: only
+    // the one that does not fit moves.
+    const local = localPathFor(destDir, rel, out.length);
+    mkdirSync(dirname(local.path), { recursive: true });
+    writeFileSync(local.path, ""); // reserve the path for the clash checks
+    const entry: (typeof out)[number] = { rel, size: o.size, ...(local.file ? { file: local.file } : {}) };
+    out.push(entry);
+    const p: Promise<void> = fetchOne(o.key, local.path, entry)
+      .catch((e) => { failure ??= e; })
+      .finally(() => { running.delete(p); });
+    running.add(p);
+    if (running.size >= limit) await Promise.race(running);
   }
+  await Promise.all(running);
+  if (failure) throw failure;
   return out;
 }

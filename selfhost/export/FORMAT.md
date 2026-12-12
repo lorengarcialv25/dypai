@@ -21,8 +21,10 @@ The file is a **gzip-compressed tar** (`tar -czf … -C dir .`):
 manifest.json          what is inside + warnings (plain JSON, no secrets)
 db.dump                pg_dump --format=custom --no-owner of the app database
 keys.json              the app's keys, sealed with a passphrase (below)
-storage-index.jsonl    one line per stored file: {"bucket","path","size","content_type"}
-storage/<bucket>/<path>   the file bytes (bucket = storage.buckets.name)
+storage-index.jsonl    one line per stored file: {"bucket","path","size","content_type"[,"file"]}
+storage/<bucket>/<path>   the file bytes (bucket = storage.buckets.name); when "file" is set, the
+                       bytes are at storage/<bucket>/<file> instead: object storage allows a key
+                       that is both a file and a folder (a.pdf and a.pdf/1.pdf), a disk does not
 frontend/dist/…        the static frontend (absent if there is none)
 ```
 

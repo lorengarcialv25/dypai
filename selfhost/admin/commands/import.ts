@@ -467,7 +467,8 @@ export async function importFinish(args: string[], deps: Deps) {
       const bucketName = safeRelPath(o.bucket);
       const rel = safeRelPath(o.path);
       const target = publicByBucket.get(bucketName) ? pub : priv;
-      const local = `${dir}/storage/${bucketName}/${rel}`;
+      // `file`: the object could not sit at its own path on disk (see localPathFor).
+      const local = `${dir}/storage/${bucketName}/${o.file ? safeRelPath(o.file) : rel}`;
       await clients[target].write(`${pid}/${bucketName}/${rel}`, Bun.file(local), o.content_type ? { type: o.content_type } : {});
       bytes += statSync(local).size;
     }
@@ -648,7 +649,7 @@ export async function exportBox(args: string[], deps: Deps) {
   const buckets: Manifest["storage"]["buckets"] = [];
   for (const b of facts.buckets) {
     const got = await downloadPrefix(s3Client(boxS3(), b.provider_bucket), `${a.project_id}/${b.name}/`, `${dir}/storage/${b.name}`, { withType: true });
-    for (const o of got) index.push(JSON.stringify({ bucket: b.name, path: o.rel, size: o.size, content_type: o.content_type }));
+    for (const o of got) index.push(JSON.stringify({ bucket: b.name, path: o.rel, size: o.size, content_type: o.content_type, ...(o.file ? { file: o.file } : {}) }));
     buckets.push({ name: b.name, public: b.public, objects: got.length, bytes: got.reduce((s, o) => s + o.size, 0) });
   }
   writeFileSync(`${dir}/storage-index.jsonl`, index.join("\n") + (index.length ? "\n" : ""));

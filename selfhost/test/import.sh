@@ -195,6 +195,13 @@ check "bundle written" [ -s "$WORK/out/shop.dypai" ]
 mkdir -p "$WORK/peek" && tar -xzf "$WORK/out/shop.dypai" -C "$WORK/peek"
 check "bundle layout: manifest, db.dump, sealed keys, files, frontend" \
   test -f "$WORK/peek/manifest.json" -a -f "$WORK/peek/db.dump" -a -f "$WORK/peek/storage/dypai-storage/docs/factura.txt" -a -f "$WORK/peek/frontend/dist/assets/app.js"
+check "file + folder with the same name (cert.pdf and cert.pdf/1.pdf): both in the bundle, one set aside" python3 -c "
+import json,sys
+idx=[json.loads(l) for l in open('$WORK/peek/storage-index.jsonl')]
+e={o['path'].split('docs/')[-1]:o for o in idx if 'docs/cert.pdf' in o['path']}
+moved=[o for o in e.values() if o.get('file')]
+got={k:open('$WORK/peek/storage/'+o['bucket']+'/'+(o.get('file') or o['path'])).read() for k,o in e.items()}
+sys.exit(0 if got=={'cert.pdf':'CERT-FILE','cert.pdf/1.pdf':'CERT-INNER'} and len(moved)==1 else 1)"
 check "keys.json is sealed (no secret in clear)" python3 -c "import json,sys; d=json.load(open('$WORK/peek/keys.json')); sys.exit(0 if d['cipher']['name']=='aes-256-gcm' and 'jwt_secret' not in json.dumps(d) else 1)"
 codes="$(python3 -c "import json; print(','.join(sorted(w['code'] for w in json.load(open('$WORK/peek/manifest.json'))['warnings'])))")"
 check "manifest warnings: $codes" sh -c "echo '$codes' | grep -q managed_ai && echo '$codes' | grep -q npm_imports && echo '$codes' | grep -q db_roles && echo '$codes' | grep -q webhooks"
@@ -244,6 +251,8 @@ check "stored credential decrypts (webhook with the right token $code, wrong tok
 out="$(curl -fsS -X POST "$API/api/v0/download" -H "authorization: Bearer $NEW_JWT" -H 'content-type: application/json' -d '{"file_path":"docs/factura.txt"}')"
 got="$(curl -fsS "$(echo "$out" | json 'd["signed_url"]')")"
 check "file uploaded in the cloud downloads from box B storage" [ "$got" = "$(cat "$WORK/file.txt")" ]
+clash="$(box_bun "$B" "$PB" /selfhost/test/fakecloud/build.ts clash-objects | LC_ALL=C sort | tr '\n' ' ')"
+check "file + folder with the same name restored under their own keys: $clash" [ "$clash" = "cert.pdf/1.pdf=CERT-INNER cert.pdf=CERT-FILE " ]
 check "frontend served (the cloud's live release)" sh -c "curl -fsS '$WEB/' | grep -q '$MARKER' && curl -fsS '$WEB/some/route' | grep -q '$MARKER' && curl -fsS '$WEB/assets/app.js' | grep -q release"
 check "frontend calls this box's API, not the cloud's (address rewritten)" \
   sh -c "js=\"\$(curl -fsS '$WEB/assets/app.js')\"; echo \"\$js\" | grep -q '$API' && ! echo \"\$js\" | grep -qE 'dypai\.dev|engine\.dypai\.example'"

@@ -12,14 +12,16 @@
  *
  *   CONTROL_PLANE_DATABASE_URL=postgresql://ro_user:…@host/postgres \
  *   PLATFORM_ENCRYPTION_KEY=…            # Core's ENCRYPTION_KEY (+ PLATFORM_ENCRYPTION_KEYS_PREVIOUS=k1,k2)
- *   PROJECT_DATABASE_URL='postgresql://ro_user:…@host:5432/{db}'   # {db} → the project's database name
+ *   PROJECT_DATABASE_URL='postgresql://ro_user:…@{cluster}-rw:5432/{db}'   # {db} → the project's database,
+ *       {cluster} → projects.pg_cluster_name (empty = dypai-postgres-free); PROJECT_DATABASE_URL_<CLUSTER>
+ *       (e.g. PROJECT_DATABASE_URL_DYPAI_POSTGRES_FREE) overrides the template for one cluster
  *   S3_ENDPOINT=https://<acct>.r2.cloudflarestorage.com S3_ACCESS_KEY_ID=… S3_SECRET_ACCESS_KEY=… [S3_REGION=auto]
  *   [S3_FRONTEND_BUCKET=dypai-frontends]
  *   DYPAI_BUNDLE_PASSPHRASE='at least 12 chars'
  *   [DYPAI_BUNDLE_UPLOAD_URL=<presigned PUT URL>]   upload the bundle there, then delete the local file
  *   bun export.ts --project <uuid> [--out app.dypai] [--no-storage] [--no-frontend]
  *
- * «Llévate tu app» (Core API, app/services/app_move/) runs this image as a
+ * «Llevarte tu app» (Core API, app/services/app_move/) runs this image as a
  * Kubernetes Job per request with DYPAI_BUNDLE_UPLOAD_URL pointing at a private
  * R2 key; the passphrase and the URL come from an ephemeral Secret. Neither is
  * ever printed.
@@ -29,7 +31,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import {
   BUNDLE_FORMAT, BUNDLE_FORMAT_VERSION, EXPORTER_VERSION, checkPassphrase, collectProjectFacts, downloadPrefix,
-  platformValue, run, s3Client, sealKeys, sha256File, type Manifest, type S3Conf, type Warning,
+  platformValue, projectDatabaseUrl, run, s3Client, sealKeys, sha256File, type Manifest, type S3Conf, type Warning,
 } from "../admin/commands/bundle.ts";
 
 const env = (k: string, d = "") => (process.env[k] ?? d).trim();
@@ -98,7 +100,7 @@ async function main() {
       dbName = decodeURIComponent(new URL(uri).pathname.replace(/^\//, "")) || dbName;
     } catch (e: any) { warn("db_uri", `could not read the stored connection URI (${e.message}); using ${dbName}`); }
   }
-  if (dc && dc.provider !== "internal") warn("external_db", `the project's database is on provider '${dc.provider}'; PROJECT_DATABASE_URL must point at it`);
+  if (dc && dc.provider !== "internal") warn("external_db", `the project's database is on provider '${dc.provider}'; PROJECT_DATABASE_URL(_<CLUSTER>) must point at it`);
 
   const domains = (await cp`
     SELECT domain, status FROM project_domains
@@ -125,7 +127,9 @@ async function main() {
   await cp.close();
 
   // ── Project database: facts (read-only) + pg_dump ──────────────────────────
-  const projectUrl = need("PROJECT_DATABASE_URL").replace("{db}", encodeURIComponent(dbName));
+  // Several clusters in the cloud: the project's own (projects.pg_cluster_name), see projectDatabaseUrl.
+  const projectUrl = projectDatabaseUrl(process.env, p.pg_cluster_name, dbName);
+  console.log(`- project database ${dbName} in cluster ${p.pg_cluster_name || "(default)"}`);
   const pdb = await readOnlyDb(projectUrl);
   const facts = await collectProjectFacts((t) => pdb.unsafe(t) as any);
   await pdb.close();
@@ -145,7 +149,7 @@ async function main() {
         const prefix = `${projectId}/${b.name}/`;
         console.log(`- storage ${b.provider_bucket}/${prefix}`);
         const got = await downloadPrefix(s3Client(s3, b.provider_bucket), prefix, `${work}/storage/${b.name}`, { withType: true });
-        for (const o of got) index.push(JSON.stringify({ bucket: b.name, path: o.rel, size: o.size, content_type: o.content_type }));
+        for (const o of got) index.push(JSON.stringify({ bucket: b.name, path: o.rel, size: o.size, content_type: o.content_type, ...(o.file ? { file: o.file } : {}) }));
         const bytes = got.reduce((a, o) => a + o.size, 0);
         bucketsOut.push({ name: b.name, public: b.public, objects: got.length, bytes });
         if (got.length < b.objects) warn("storage_missing", `bucket '${b.name}': ${b.objects} rows in storage.objects but ${got.length} objects in ${b.provider_bucket}`);
@@ -216,7 +220,11 @@ async function main() {
 
     const out = resolve(String(flags.out || `${slug}-${new Date().toISOString().slice(0, 10)}.dypai`));
     mkdirSync(resolve(out, ".."), { recursive: true });
-    await run(["tar", "-czf", out, "-C", work, "."]);
+    // --remove-files: each file leaves the work folder as it enters the
+    // archive, so the disk holds about one copy of the app, not two.
+    // gzip -1: photos and videos barely shrink, so the fastest level costs
+    // little size; the result is still a plain .tar.gz.
+    await run(["tar", "--remove-files", "--use-compress-program=gzip -1", "-cf", out, "-C", work, "."]);
     console.log("");
     console.log(`Bundle: ${out} (${(statSync(out).size / 1048576).toFixed(1)} MB)`);
     console.log(`  app ${slug} · ${facts.counts.auth_users} users · ${facts.counts.endpoints} endpoints · ${manifest.storage.objects} files · frontend: ${frontend.source || "none"}`);
@@ -233,24 +241,29 @@ async function main() {
   }
 }
 
-/** PUT the bundle to a presigned URL (single PUT: R2/S3 accept up to 5 GiB). The URL is never printed. */
+/**
+ * PUT the bundle to a presigned URL (single PUT: R2/S3 accept up to 5 GiB).
+ * curl streams it from disk, so memory stays flat whatever the size (fetch
+ * with a file body held the whole bundle in memory: a 2.5 GB app was
+ * OOM-killed at 2 GiB). The URL goes to curl on stdin, never in argv or logs.
+ */
 async function upload(file: string, url: string) {
   const size = statSync(file).size;
   if (size > 5 * 1024 ** 3 - 1) throw new Error(`bundle is ${(size / 1024 ** 3).toFixed(1)} GiB: over the 5 GiB of a single upload`);
-  let lastStatus = 0;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const res = await fetch(url, {
-        method: "PUT", body: Bun.file(file),
-        headers: { "content-length": String(size), "content-type": "application/octet-stream" },
-      });
-      lastStatus = res.status;
-      await res.text().catch(() => "");
-      if (res.ok) return;
-    } catch { lastStatus = -1; }
-    await Bun.sleep(attempt * 5000);
-  }
-  throw new Error(`upload of the bundle failed (HTTP ${lastStatus})`);
+  const config = [
+    `url = ${JSON.stringify(url)}`,
+    `upload-file = ${JSON.stringify(file)}`,
+    `header = "content-type: application/octet-stream"`,
+    "fail", "silent", "show-error",
+    `retry = 3`, `retry-all-errors`, `retry-delay = 5`,
+    `connect-timeout = 30`,
+    `write-out = "%{http_code}"`,
+    `output = "/dev/null"`,
+  ].join("\n");
+  const proc = Bun.spawn(["curl", "--config", "-"], { stdin: new Blob([config]), stdout: "pipe", stderr: "pipe" });
+  const [status, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  // curl's own message never carries the URL's query (the signature): keep only its first line.
+  if (code !== 0) throw new Error(`upload of the bundle failed (HTTP ${status.trim() || "?"}, curl ${code}: ${err.split("\n")[0].replace(/https?:\/\/\S+/g, "<url>").trim()})`);
 }
 
 main().catch((e) => {

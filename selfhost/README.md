@@ -354,7 +354,7 @@ Puedes traer una app que ya tienes en DYPAI cloud, o pasar una app de un servido
 
 Antes necesitas un servidor con DYPAI instalado (mira «Empieza aquí»: servidor, dominio e instalación). Si no tienes dominio, consigue uno: lo pide la instalación y cuesta unos 10 € al año.
 
-1. En DYPAI, entra en tu app, ve a **«Llévate tu app»** y pulsa **«Preparar mi app»**. En uno o dos minutos te aparece un mensaje para copiar con tu **código de mudanza** (empieza por `dypai-move-`). Vale 7 días. Trátalo como una contraseña.
+1. En DYPAI, entra en tu app, ve a **«Llévate tu app»** y pulsa **«Preparar mi app»**. En uno o dos minutos te aparece un mensaje para copiar con tu **código de mudanza** (empieza por `dypai-move-`). Vale 7 días. Trátalo como una contraseña. **Si tienes varias apps**, ahí mismo se ven todas: un solo botón las prepara todas y el mensaje lleva un código por app. Van todas al mismo servidor.
 2. Pega ese mensaje a tu Claude (u otra IA): sabe hacer el resto. O, en el servidor:
    ```bash
    cd /opt/dypai/selfhost
@@ -366,6 +366,28 @@ Antes necesitas un servidor con DYPAI instalado (mira «Empieza aquí»: servido
 5. **Si tu app usaba la IA de DYPAI** («IA gestionada»), aquí necesita tu propia clave: mira «Inteligencia artificial con OpenRouter». Los correos de acceso (verificar, cambiar contraseña) también: mira «Correo».
 
 Si algo falla a mitad, vuelve a lanzar la importación con el mismo código: puede usarse varias veces durante esos 7 días.
+
+#### Con Hostinger, sin que la persona escriba nada (instrucciones para su IA)
+
+Muchas personas que se mudan no saben nada de servidores. Si eres la IA que la ayuda (Claude Code, Codex…), **haz tú cada paso**: nunca le pidas que escriba órdenes. Pregúntale antes de pagar, borrar o cambiar algo importante, y háblale con palabras sencillas, de una cosa en una.
+
+1. **Lo que compra la persona en [Hostinger](https://www.hostinger.com/es/servidor-vps)** (lo paga ella, con su tarjeta): un servidor **VPS** y, si no tiene, un **dominio** en la misma cuenta, así puedes poner tú sus registros. Avísale de que Hostinger ofrece extras al pagar: no le hacen falta. El plan, según lo que pesen **todas** sus apps juntas (su mensaje ya trae el que le recomendamos):
+
+   | Sus apps | Plan |
+   |---|---|
+   | 1 a 3 apps, menos de 20 GB entre todas | **KVM 2** (2 núcleos, 8 GB) |
+   | 4 a 8 apps, hasta 60 GB, o alguna con potencia «medium» en DYPAI | **KVM 4** (4 núcleos, 16 GB) |
+   | 9 apps o más, más de 60 GB, o alguna «high» | **KVM 8** (8 núcleos, 32 GB) |
+
+   Si alguna tiene mucho uso (muchos usuarios a la vez, muchos ficheros o mucha IA), coge uno más. Hostinger deja subir de plan más tarde.
+2. **La llave**: pídele un **API token** de Hostinger. Se crea en hPanel, en el apartado **API** de su cuenta; se enseña una sola vez. Con él usas la [API de Hostinger](https://developers.hostinger.com) (cabecera `Authorization: Bearer <token>`) o su [servidor MCP oficial](https://github.com/hostinger/api-mcp-server).
+3. **El servidor**: busca su VPS en la API. Si está sin instalar, instálalo con **Ubuntu 24.04** y una clave SSH que generes en su ordenador (así entras tú, sin contraseñas que copiar).
+4. **El dominio**: con la API de DNS de Hostinger crea los registros A de «El dominio de tu servidor» (`admin`, `files`, `*` y `api.<app>`, todos a la IP del VPS). Si el dominio está en otra empresa, guíale tú pantalla a pantalla (mira la tabla de «Poner tu dominio»). Los registros pueden tardar de minutos a unas horas: espera y díselo con calma.
+5. **Instalar DYPAI**, por SSH: `curl -fsSL https://raw.githubusercontent.com/lorengarcialv25/dypai/main/selfhost/install.sh | sh -s -- --yes --domain <su dominio> --email <su correo>`. Apunta la **contraseña del panel** que enseña al final.
+6. **Traer la app**: `cd /opt/dypai/selfhost && ./dypai import-cloud <código>`. Si trae varias apps, una detrás de otra, cada una con su código, en el mismo servidor; si una falla, sigue con las demás y vuelve luego a ella.
+7. **Dejar funcionando lo que la app usaba en DYPAI**: el correo (`./dypai mail setup`, para que lleguen «recuperar contraseña» y compañía), la IA con su propia clave (OpenRouter), «Entrar con Google» y Stripe (sus webhooks deben apuntar a la dirección nueva). Si necesitas una clave suya, dile dónde se saca, paso a paso. Comprueba con `./dypai doctor`.
+8. **Copia de seguridad diaria**: `./dypai backup schedule 03:30` (mejor con `--upload`, si tiene dónde guardarla fuera).
+9. **Al terminar**, dile: la dirección nueva de su app, la contraseña de su panel (que la guarde), qué decir a sus clientes (la dirección cambia) y que **el día del cambio** prepare la app otra vez en DYPAI y te dé el código nuevo: con `./dypai import-cloud <código nuevo>` la app se actualiza con los últimos datos.
 
 Si tu servidor no tiene que hablar con la nube de DYPAI de siempre, cambia la dirección con `DYPAI_CLOUD_URL` en `.env`.
 
