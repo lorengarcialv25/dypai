@@ -122,6 +122,14 @@ CREATE TABLE IF NOT EXISTS selfhost_apps (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Addresses an app had in DYPAI cloud, so apps moved to this server can keep
+-- linking to each other (admin/commands/import.ts).
+CREATE TABLE IF NOT EXISTS selfhost_moved_hosts (
+    host text PRIMARY KEY,
+    project_id uuid NOT NULL REFERENCES selfhost_apps(project_id) ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('web', 'api'))
+);
+
 -- Own domains of an app (mitienda.com, www.mitienda.com), on top of its
 -- <app>.<base domain>. `pending` until the public DNS points at this server:
 -- only `active` hosts reach the Caddyfile, so Caddy never asks for a

@@ -10,6 +10,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { caddyGlobalOptions, caddySiteHardening } from "./caddy-hardening";
+import { PUBLIC_FILES_PATH } from "./cloud-urls";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
 
@@ -48,8 +49,22 @@ export async function renderCaddyfile(registry: Sql, root: string): Promise<numb
     // Host is preserved: the S3 signature was computed for this very host.
     out.push(`${site(env("FILES_HOST", "files.localhost"))} {`);
     out.push(...caddySiteHardening("files"));
-    out.push("\treverse_proxy garage:3900 {");
-    out.push("\t\tflush_interval -1");
+    // /public/<key>: the public bucket, read-only and without a signature
+    // (Garage's website endpoint: no listing, ranges work). Everything else is
+    // the signed S3 API.
+    out.push(`\thandle_path ${PUBLIC_FILES_PATH}/* {`);
+    out.push("\t\t@write not method GET HEAD");
+    out.push("\t\trespond @write 405");
+    out.push("\t\theader ?Cache-Control \"public, max-age=14400\"");
+    out.push("\t\treverse_proxy garage:3902 {");
+    out.push(`\t\t\theader_up Host ${env("S3_BUCKET_PUBLIC", "dypai-public")}`);
+    out.push("\t\t\theader_down Access-Control-Allow-Origin *");
+    out.push("\t\t}");
+    out.push("\t}");
+    out.push("\thandle {");
+    out.push("\t\treverse_proxy garage:3900 {");
+    out.push("\t\t\tflush_interval -1");
+    out.push("\t\t}");
     out.push("\t}");
     out.push("}");
     out.push("");

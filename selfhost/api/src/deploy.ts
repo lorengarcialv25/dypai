@@ -10,6 +10,7 @@ import { appCacheDir, appUid, asUid, handTo, reapUid, untrustedEnv } from "./unt
 
 const APPS_DIR = env("APPS_DIR", "/srv/apps");
 const BUILD_TIMEOUT_MS = Number(env("BUILD_TIMEOUT_MS", "600000"));
+const ADMIN_LIB = env("SELFHOST_ADMIN_DIR", "/opt/dypai-api/selfhost-admin");
 const exists = (p: string) => stat(p).then(() => true, () => false);
 
 async function sh(uid: number, cmd: string[], cwd: string, extraEnv: Record<string, string>, log: string[]) {
@@ -58,6 +59,14 @@ export async function deploy(app: App, folder: string) {
   await mkdir(target, { recursive: true });
   await rm(join(target, ".dist.new"), { recursive: true, force: true });
   await cp(dist, join(target, ".dist.new"), { recursive: true });
+  // The source of an app that came from DYPAI cloud may still build the old
+  // address of its files: the published web must show this server's.
+  const urls: typeof import("../../admin/lib/cloud-urls") = await import(`${ADMIN_LIB}/lib/cloud-urls.ts`);
+  const files = urls.publicFilesBase(publicUrl);
+  if (files) {
+    const n = urls.rewriteFolder(join(target, ".dist.new"), urls.moves(urls.CLOUD_FILE_HOSTS.map((h) => ({ from: h, to: files }))));
+    if (n) log.push(`${n} file(s): https://static.dypai.es → ${files}`);
+  }
   await rm(join(target, "dist.prev"), { recursive: true, force: true });
   if (await exists(join(target, "dist"))) await rename(join(target, "dist"), join(target, "dist.prev"));
   await rename(join(target, ".dist.new"), join(target, "dist"));

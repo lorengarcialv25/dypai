@@ -28,6 +28,9 @@ import {
 import { sampleIndexHtml } from "../sample.ts";
 import { ensureTenantRole } from "../lib/tenant-role.ts";
 import { DomainInputError, planHosts, trustedDomainValue } from "../lib/domains-core.ts";
+import {
+  CLOUD_FILE_HOSTS, copyFiles, mentionedFiles, moves, publicFilesBase, rewriteDatabase, rewriteFolder, rewriteText, type Move,
+} from "../lib/cloud-urls.ts";
 
 // The admin container mounts the package at /selfhost; the admin API (import
 // from DYPAI cloud) sets DYPAI_SELFHOST_ROOT to its own mount point.
@@ -383,6 +386,119 @@ export function repointFrontend(distDir: string, oldHosts: string[], newUrl: str
   return changed;
 }
 
+/** Addresses of the app's files and free web name at the old place → here. */
+function fileMoves(m: Manifest, pid: string, domain: string, deps: Deps): Move[] {
+  const files = publicFilesBase(deps.publicUrl);
+  const list: { from: string; to: string }[] = [];
+  if (m.source.kind === "cloud") {
+    if (files) for (const h of CLOUD_FILE_HOSTS) list.push({ from: h, to: files });
+    const sub = m.domains?.frontend_subdomain;
+    if (sub && /^[a-z0-9-]+$/i.test(sub)) list.push({ from: `${sub}.dypai.app`, to: deps.publicUrl(domain) });
+  } else if (files && m.domains?.files_url) {
+    // From another server: only this app's own files, the ones in the bundle.
+    list.push({ from: `${m.domains.files_url}/${pid}`, to: `${files}/${pid}` });
+  }
+  return moves(list);
+}
+
+/**
+ * Apps of the same owner link to each other (a shop's email opens the course's
+ * login). Remembers which cloud addresses this app had and returns, for the
+ * apps moved here before, the ones they had.
+ */
+async function rememberHosts(m: Manifest, pid: string, deps: Deps): Promise<{ others: Move[]; apps: { slug: string; db_name: string }[] }> {
+  if (m.source.kind !== "cloud") return { others: [], apps: [] };
+  const reg = connect("dypai_registry");
+  try {
+    const sub = m.domains?.frontend_subdomain;
+    const own = cloudApiHosts(m, pid).map((host) => ({ host, kind: "api" }));
+    if (sub && /^[a-z0-9-]+$/i.test(sub)) own.push({ host: `${sub}.dypai.app`, kind: "web" });
+    for (const o of own) {
+      await reg`INSERT INTO selfhost_moved_hosts (host, project_id, kind) VALUES (${o.host}, ${pid}, ${o.kind})
+                ON CONFLICT (host) DO UPDATE SET project_id = EXCLUDED.project_id, kind = EXCLUDED.kind`;
+    }
+    const rows = await reg`
+      SELECT h.host, h.kind, a.domain FROM selfhost_moved_hosts h JOIN selfhost_apps a USING (project_id)
+       WHERE h.project_id <> ${pid}::uuid`;
+    const apps = await reg`
+      SELECT DISTINCT a.slug, a.db_name FROM selfhost_moved_hosts h JOIN selfhost_apps a USING (project_id)
+       WHERE h.project_id <> ${pid}::uuid ORDER BY 1`;
+    return {
+      others: moves(rows.map((r: any) => ({ from: r.host, to: deps.publicUrl(r.kind === "api" ? `api.${r.domain}` : r.domain) }))),
+      apps: apps.map((a: any) => ({ slug: a.slug, db_name: a.db_name })),
+    };
+  } finally {
+    await reg.end();
+  }
+}
+
+/** Forget what the engine cached of an app's endpoints. */
+async function dropEndpointCache(a: any) {
+  const token = hs256({ role: "service_role", iss: "dypai-selfhost" }, a.jwt_secret, 300);
+  for (const path of ["/api/v0/admin/cache/endpoints", "/api/v0/admin/cache/workflows"]) {
+    await fetch(`${ENGINE}${path}`, { method: "DELETE", headers: { host: `${a.project_id}.engine.local`, authorization: `Bearer ${token}` } }).catch(() => {});
+  }
+}
+
+/** The apps moved here before this one: their links to it now open it on this server. */
+async function relinkOthers(apps: { slug: string; db_name: string }[], own: Move[], deps: Deps) {
+  for (const o of apps) {
+    try {
+      const db = connect(o.db_name);
+      let rows = 0;
+      try { rows = (await rewriteDatabase(db, own)).rows; } finally { await db.end(); }
+      const files = rewriteFolder(`${ROOT}/apps/${o.slug}/dist`, own);
+      if (rows) await dropEndpointCache(await deps.getApp(o.slug));
+      if (rows || files) say(`- '${o.slug}' had links to this app: they now open it on this server (${rows} value(s), ${files} web file(s))`);
+    } catch (e: any) {
+      say(`    note: could not update the links of '${o.slug}' to this app (${String(e?.message || e).slice(0, 160)})`);
+    }
+  }
+}
+
+/** Copies the public files the app mentions and the bundle lacks, then rewrites the old addresses in its data. */
+async function moveAddresses(dir: string, m: Manifest, pid: string, dbName: string, domain: string, others: Move[], deps: Deps) {
+  const api = deps.publicUrl(`api.${domain}`);
+  const cloud = m.source.kind === "cloud";
+  const list = moves([...fileMoves(m, pid, domain, deps), ...cloudApiHosts(m, pid).map((h) => ({ from: h, to: api })), ...others]);
+  const db = connect(dbName);
+  try {
+    if (cloud && publicFilesBase(deps.publicUrl)) {
+      const dist = m.frontend.present && existsSync(`${dir}/frontend/dist`) ? `${dir}/frontend/dist` : null;
+      const { sure, guesses } = await mentionedFiles(db, dist, CLOUD_FILE_HOSTS);
+      const bucket = s3Client(boxS3(), env("S3_BUCKET_PUBLIC"));
+      const target = {
+        exists: (k: string) => bucket.exists(k),
+        write: (k: string, body: Uint8Array, type: string | null) => bucket.write(k, body, type ? { type } : {}),
+      };
+      const source = env("DYPAI_CLOUD_FILES_URL") || `https://${CLOUD_FILE_HOSTS[0]}`;
+      if (sure.size) say(`- the app uses ${sure.size} public file(s); copying the ones this server does not have yet`);
+      const got = await copyFiles(sure, source, target, (n, total) => say(`    ${n} of ${total}`));
+      const extra = await copyFiles(guesses, source, target);
+      const copied = got.copied + extra.copied;
+      if (copied) say(`- ${copied} public file(s) copied from DYPAI cloud (${((got.bytes + extra.bytes) / 1048576).toFixed(1)} MB)`);
+      if (got.missing) say(`    note: ${got.missing} address(es) in the app's data point to files DYPAI cloud no longer has`);
+      const failed = [...got.failed, ...extra.failed];
+      if (failed.length) {
+        say(`    WARNING: ${failed.length} file(s) could not be downloaded (${got.reason || extra.reason}), e.g. ${failed[0]}`);
+        say("    Run the same import again now, before anyone uses the app on this server (an import replaces its data).");
+      }
+    } else if (cloud) {
+      say("- external storage: addresses of public files (https://static.dypai.es/…) are kept as they are and stop working when DYPAI cloud closes;");
+      say("    publish your bucket and replace them in the app's data");
+    }
+    const r = await rewriteDatabase(db, list);
+    if (r.rows) say(`- data: old addresses now point to this server (${r.rows} value(s) in ${r.columns} column(s))`);
+    for (const c of r.refused) say(`    note: could not change the addresses in ${c}`);
+    const arts = await db`SELECT manifest::text AS m FROM system.compute_artifacts`.catch(() => [] as any[]);
+    if (arts.some((a: any) => rewriteText(a.m, list) !== a.m || CLOUD_FILE_HOSTS.some((h) => a.m.includes(h)))) {
+      say("    note: some of the app's compiled code mentions DYPAI cloud addresses: pull the app, replace them and push it again");
+    }
+  } finally {
+    await db.end();
+  }
+}
+
 // ─── 3. finish ───────────────────────────────────────────────────────────────
 
 export async function importFinish(args: string[], deps: Deps) {
@@ -475,6 +591,9 @@ export async function importFinish(args: string[], deps: Deps) {
     say(`- ${index.length} file(s) copied to this server's storage (${(bytes / 1048576).toFixed(1)} MB)`);
   }
 
+  const { others, apps: movedBefore } = await rememberHosts(m, pid, deps);
+  await moveAddresses(dir, m, pid, dbName, domain, others, deps);
+
   // Frontend: replace apps/<slug>/dist atomically.
   const dist = `${ROOT}/apps/${slug}/dist`;
   if (m.frontend.present && existsSync(`${dir}/frontend/dist`)) {
@@ -484,6 +603,8 @@ export async function importFinish(args: string[], deps: Deps) {
     const apiUrl = deps.publicUrl(`api.${domain}`);
     const moved = repointFrontend(`${dist}.new`, cloudApiHosts(m, pid), apiUrl);
     if (moved) say(`- frontend: ${moved} file(s) now call this server (${apiUrl}) instead of DYPAI cloud`);
+    const links = rewriteFolder(`${dist}.new`, moves([...fileMoves(m, pid, domain, deps), ...others]));
+    if (links) say(`- frontend: ${links} file(s) now show this server's files and web address`);
     rmSync(`${dist}.old`, { recursive: true, force: true });
     if (existsSync(dist)) renameSync(dist, `${dist}.old`);
     renameSync(`${dist}.new`, dist);
@@ -503,10 +624,14 @@ export async function importFinish(args: string[], deps: Deps) {
   if (plan.MODE === "update") {
     // Same project, fresh database: drop what the engine cached for it.
     await deps.engineInternal(a, "/api/v0/admin/auth/invalidate", {}).catch(() => {});
-    const token = hs256({ role: "service_role", iss: "dypai-selfhost" }, a.jwt_secret, 300);
-    for (const path of ["/api/v0/admin/cache/endpoints", "/api/v0/admin/cache/workflows"]) {
-      await fetch(`${ENGINE}${path}`, { method: "DELETE", headers: { host: `${pid}.engine.local`, authorization: `Bearer ${token}` } }).catch(() => {});
-    }
+    await dropEndpointCache(a);
+  }
+  if (movedBefore.length) {
+    const own = [
+      ...fileMoves(m, pid, domain, deps).filter((x) => !CLOUD_FILE_HOSTS.includes(x.from)),
+      ...cloudApiHosts(m, pid).map((h) => ({ from: h, to: deps.publicUrl(`api.${domain}`) })),
+    ];
+    await relinkOthers(movedBefore, moves(own), deps);
   }
 
   const sched = await deps.engineInternal(a, "/internal/schedules/sync", { full_resync: true }).catch((e: any) => ({ error: e.message }));
@@ -668,7 +793,7 @@ export async function exportBox(args: string[], deps: Deps) {
     created_at: new Date().toISOString(),
     source: { kind: "selfhost", exporter_version: EXPORTER_VERSION, engine: null },
     project: { id: a.project_id, name: String(keysRow.name || a.slug), slug: a.slug, subscription_plan: "selfhost", created_at: keysRow.created_at ? new Date(keysRow.created_at).toISOString() : null },
-    domains: { frontend_subdomain: a.slug, custom: own, engine_url: deps.publicUrl(`api.${a.domain}`) },
+    domains: { frontend_subdomain: a.slug, custom: own, engine_url: deps.publicUrl(`api.${a.domain}`), files_url: publicFilesBase(deps.publicUrl) },
     db: {
       file: "db.dump", format: "pg_dump-custom", sha256: await sha256File(`${dir}/db.dump`), size_bytes: statSync(`${dir}/db.dump`).size,
       server_version: facts.serverVersion, extensions: facts.extensions, extra_roles: facts.extraRoles, applied_migrations: facts.appliedMigrations,

@@ -6,6 +6,7 @@
  *   GET /app-moves/download       Core: Authorization: Bearer <TOKEN> → 302 to /r2/…
  *   GET /r2/<sig>                 the presigned R2 GET; refuses requests that carry
  *                                 an Authorization header (R2 does too)
+ *   GET /files/templates/…        files the cloud shares between apps (static.dypai.es)
  *   POST /__expire                from now on the code is expired (404)
  *   GET  /__stats                 counters + every request path, for the checks
  *
@@ -45,6 +46,12 @@ Bun.serve({
       if (req.headers.get("authorization")) { stats.r2_with_auth++; return new Response("two auth mechanisms", { status: 400 }); }
       if (url.pathname !== `/r2/${r2Sig}`) return new Response("expired", { status: 403 });
       return new Response(Bun.file(FILE));
+    }
+    if (req.method === "GET" && url.pathname.startsWith("/files/")) {
+      const name = decodeURIComponent(url.pathname.slice("/files/".length));
+      if (["templates/pack/receta.png", "templates/pack/assets/icons/pesa.png"].includes(name)) {
+        return new Response(`SHARED ${name}`, { headers: { "content-type": "image/png" } });
+      }
     }
     if (url.pathname === "/__expire") { expired = true; return Response.json({ ok: true }); }
     if (url.pathname === "/__unexpire") { expired = false; return Response.json({ ok: true }); }

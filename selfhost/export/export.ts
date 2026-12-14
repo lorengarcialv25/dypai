@@ -33,6 +33,7 @@ import {
   BUNDLE_FORMAT, BUNDLE_FORMAT_VERSION, EXPORTER_VERSION, checkPassphrase, collectProjectFacts, downloadPrefix,
   platformValue, projectDatabaseUrl, run, s3Client, sealKeys, sha256File, type Manifest, type S3Conf, type Warning,
 } from "../admin/commands/bundle.ts";
+import { downloadLiveWeb } from "./live-web.ts";
 
 const env = (k: string, d = "") => (process.env[k] ?? d).trim();
 const need = (k: string) => { const v = env(k); if (!v) throw new Error(`${k} is required`); return v; };
@@ -175,9 +176,13 @@ async function main() {
       }
       if (!got.length) {
         const sub = String(fd.subdomain);
-        got = await downloadPrefix(client, `${sub}/`, `${work}/frontend/dist`, {
-          skip: (rel) => rel.startsWith("releases/") || rel === ".dypai-live.json",
-        });
+        const live = await downloadLiveWeb(
+          `${work}/frontend/dist`,
+          (skip) => downloadPrefix(client, `${sub}/`, `${work}/frontend/dist`, { skip }),
+          (rel) => rel.startsWith("releases/") || rel === ".dypai-live.json",
+        );
+        got = live.got;
+        if (live.left) console.log(`  web: ${got.length} file(s); ${live.left} left over from earlier publishes not taken`);
         frontend.source = got.length ? "r2-legacy-tree" : null;
       }
       frontend.present = got.length > 0;

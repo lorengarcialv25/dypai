@@ -115,6 +115,8 @@ async function buildCloud(slug: string) {
       }
     }
   }
+  // A public photo of the app (test/import.sh keeps its whole address in the data).
+  await s3Client(fcS3, "fc-r2-public").write(`${pid}/gallery/foto 1.txt`, "FOTO-PROPIA", { type: "text/plain" });
   // The cloud project DB points at the cloud's physical buckets.
   const pdb = pg(dbName, "fc-pg", env("FC_PG_PASS"));
   await pdb`UPDATE storage.buckets SET provider_bucket = CASE WHEN public THEN 'fc-r2-public' ELSE 'fc-r2-private' END`;
@@ -127,7 +129,8 @@ async function buildCloud(slug: string) {
   await fe.write(`${prefix}/index.html`, `<!doctype html><html><head><script src="/assets/app.js"></script></head><body><h1>${env("FRONTEND_MARKER")}</h1></body></html>`, { type: "text/html" });
   // A cloud build has the cloud API address compiled in (the SDK's baseUrl).
   await fe.write(`${prefix}/assets/app.js`,
-    `console.log("release ${key}");const api="https://${pid}.dypai.dev",eng="https://${pid}.engine.dypai.example";`,
+    `console.log("release ${key}");const api="https://${pid}.dypai.dev",eng="https://${pid}.engine.dypai.example";`
+    + `const FILES="https://static.dypai.es/${pid}/gallery",SHARED="https://static.dypai.es/templates/pack/assets",img=SHARED+"/"+"icons/pesa.png",share="https://${slug}.dypai.app/hola";`,
     { type: "text/javascript" });
   await fe.write(`${slug}/index.html`, "<h1>OLD LEGACY TREE</h1>", { type: "text/html" });
   const [rel] = await cp`

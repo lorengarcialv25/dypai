@@ -169,7 +169,7 @@ export interface Manifest {
   created_at: string;
   source: { kind: "cloud" | "selfhost"; exporter_version: string; engine?: Record<string, unknown> | null };
   project: { id: string; name: string; slug: string; subscription_plan?: string | null; created_at?: string | null };
-  domains: { frontend_subdomain: string | null; custom: string[]; engine_url: string | null };
+  domains: { frontend_subdomain: string | null; custom: string[]; engine_url: string | null; files_url?: string | null };
   db: {
     file: "db.dump";
     format: "pg_dump-custom";

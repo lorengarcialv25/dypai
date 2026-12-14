@@ -263,6 +263,8 @@ services:
       # Import from DYPAI cloud (src/importcloud.ts): the Core API that serves
       # move codes, and what the generated Caddyfile needs (admin/lib/caddyfile.ts).
       DYPAI_CLOUD_URL: ${DYPAI_CLOUD_URL:-https://dyapi.dypai.dev}
+      # Where the files DYPAI cloud publishes are copied from (admin/lib/cloud-urls.ts).
+      DYPAI_CLOUD_FILES_URL: ${DYPAI_CLOUD_FILES_URL:-}
       S3_BUCKET_PUBLIC: ${S3_BUCKET_PUBLIC}
       FILES_HOST: ${FILES_HOST:-files.localhost}
       ACME_EMAIL: ${ACME_EMAIL:-}
@@ -316,6 +318,7 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
       S3_BUCKET_PRIVATE: ${S3_BUCKET_PRIVATE}
       S3_BUCKET_PUBLIC: ${S3_BUCKET_PUBLIC}
+      DYPAI_CLOUD_FILES_URL: ${DYPAI_CLOUD_FILES_URL:-}
       STORAGE_MODE: ${STORAGE_MODE:-bundled}
       BASE_DOMAIN: ${BASE_DOMAIN:-localhost}
       HTTP_PORT: ${HTTP_PORT:-80}

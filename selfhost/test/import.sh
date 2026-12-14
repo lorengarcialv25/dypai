@@ -159,6 +159,20 @@ CREATE FUNCTION public.user_search(uname text) RETURNS TABLE (usename name, pass
 REVOKE ALL ON FUNCTION public.user_search(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.user_search(text) TO cnpg_pooler_pgbouncer;
 SQL
+# Whole cloud addresses inside the data, in every shape seen in real apps.
+fcpsql -d "$DBC" -v pid="$PID" <<'SQL'
+INSERT INTO storage.buckets (name, public, provider, provider_bucket) VALUES ('gallery', true, 'r2', 'x');
+CREATE TABLE public.photos (id int PRIMARY KEY, url text, short varchar(90), doc jsonb, raw json, tags text[], note text, touched int DEFAULT 0);
+CREATE FUNCTION public.photos_touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.touched := OLD.touched + 1; RETURN NEW; END $$;
+CREATE TRIGGER photos_touch BEFORE UPDATE ON public.photos FOR EACH ROW EXECUTE FUNCTION public.photos_touch();
+INSERT INTO public.photos VALUES
+ (1, 'https://static.dypai.es/' || :'pid' || '/gallery/foto%201.txt', NULL, NULL, NULL, NULL, NULL),
+ (2, 'https://static.dypai.app/' || :'pid' || '/gallery/foto%201.txt?v=3', NULL, NULL, NULL, NULL, NULL),
+ (3, NULL, NULL, jsonb_build_object('foto', 'https://static.dypai.es/templates/pack/receta.png', 'n', 1), json_build_object('foto', 'https://static.dypai.es/templates/pack/receta.png'),
+     ARRAY['https://static.dypai.es/templates/pack/receta.png', 'x,"y"'], 'Mira https://static.dypai.es/templates/pack/receta.png, y https://shop.dypai.app/hola.'),
+ (4, 'https://static.dypai.es/templates/pack/ya-no-existe.png', 'https://static.dypai.es/templates/pack/' || repeat('a', 45) || '.png', NULL, NULL, NULL, 'https://otra.dypai.app/ se queda'),
+ (5, 'https://curso.dypai.app/login', NULL, NULL, NULL, NULL, NULL);
+SQL
 (cd "$A" && docker network connect --alias fc-pg "${PA}_default" "${RUN}-fc-pg" && docker network connect --alias fc-r2 "${PA}_default" "${RUN}-fc-r2")
 box_bun "$A" "$PA" /selfhost/test/fakecloud/build.ts build-cloud shop | sed 's/^/     /'
 ok "fake cloud holds the app"
@@ -215,6 +229,7 @@ step "box B (fresh): ./dypai import-cloud <move code> (fake DYPAI cloud)"
 install_copy b
 B="$WORK/b/selfhost"; API="http://api.shop.localhost:$PORT"; WEB="http://shop.localhost:$PORT"
 export DYPAI_CLOUD_URL="http://fakecore:8787"   # box B's admin API asks this "cloud"
+export DYPAI_CLOUD_FILES_URL="http://fakecore:8787/files"
 (cd "$B" && DYPAI_PROJECT="$PB" ./dypai up >"$WORK/upB.log" 2>&1) || { tail -40 "$WORK/upB.log"; fail "box B up"; }
 docker network connect --alias fakecore "${PB}_default" "${RUN}-fakecore"
 cp "$WORK/out/shop.dypai" "$WORK/shop.dypai"
@@ -256,6 +271,20 @@ check "file + folder with the same name restored under their own keys: $clash" [
 check "frontend served (the cloud's live release)" sh -c "curl -fsS '$WEB/' | grep -q '$MARKER' && curl -fsS '$WEB/some/route' | grep -q '$MARKER' && curl -fsS '$WEB/assets/app.js' | grep -q release"
 check "frontend calls this box's API, not the cloud's (address rewritten)" \
   sh -c "js=\"\$(curl -fsS '$WEB/assets/app.js')\"; echo \"\$js\" | grep -q '$API' && ! echo \"\$js\" | grep -qE 'dypai\.dev|engine\.dypai\.example'"
+FILES="http://files.localhost:$PORT/public"
+photo() { bpsql -d app_shop -c "SELECT $1 FROM public.photos WHERE id = $2"; }
+check "addresses of the app's own files rewritten (both cloud names)" [ "$(photo url 1) $(photo url 2)" = "$FILES/$PID/gallery/foto%201.txt $FILES/$PID/gallery/foto%201.txt?v=3" ]
+check "…and they open without signing in: $(curl -s "$(photo url 1)")" [ "$(curl -fsS "$(photo url 1)")" = "FOTO-PROPIA" ]
+check "a part of a file can be asked for (video seeking)" [ "$(curl -fsS -r 5-10 -w '%{http_code}' "$(photo url 1)")" = "PROPIA206" ]
+check "shared cloud images were copied here (jsonb, json, array, text)" sh -c "[ '$(photo "doc->>'foto'" 3)' = '$FILES/templates/pack/receta.png' ] && [ '$(photo "raw->>'foto'" 3)' = '$FILES/templates/pack/receta.png' ] && [ '$(photo 'tags[1]' 3)' = '$FILES/templates/pack/receta.png' ] && [ \"\$(curl -fsS '$FILES/templates/pack/receta.png')\" = 'SHARED templates/pack/receta.png' ]"
+check "text around an address is intact, the web's free name too" [ "$(photo note 3)" = "Mira $FILES/templates/pack/receta.png, y $WEB/hola." ]
+check "someone else's address stays" [ "$(photo note 4)" = "https://otra.dypai.app/ se queda" ]
+check "an image whose address the web builds at run time was copied too" [ "$(curl -fsS "$FILES/templates/pack/assets/icons/pesa.png")" = "SHARED templates/pack/assets/icons/pesa.png" ]
+check "the web shows this server's files and address" sh -c "js=\"\$(curl -fsS '$WEB/assets/app.js')\"; echo \"\$js\" | grep -q '$FILES/$PID/gallery' && echo \"\$js\" | grep -q '$WEB/hola' && ! echo \"\$js\" | grep -q 'dypai\.\(es\|app\)'"
+check "the app's triggers did not run" [ "$(photo 'touched' 1)$(photo 'touched' 3)" = "00" ]
+check "a column too short for the new address is reported, not broken" sh -c "grep -q 'public.photos.short' '$WORK/import1.log' && grep -q '1 address(es).*no longer has\|2 address(es).*no longer has' '$WORK/import1.log'"
+code="$(curl -s -o /dev/null -w '%{http_code}' "$FILES/")/$(curl -s -o /dev/null -w '%{http_code}' -X PUT -d x "$FILES/$PID/gallery/x.txt")/$(curl -s -o /dev/null -w '%{http_code}' "$FILES/$PID/docs/factura.txt")"
+check "no listing, no writing, private files not reachable there ($code)" [ "$code" = "404/405/404" ]
 check "the cloud's pooler lookup was left behind" [ "$(bpsql -d app_shop -c "SELECT count(*) FROM pg_proc WHERE proname = 'user_search'")" = "0" ]
 check "provider_bucket rewritten to this box's buckets" [ "$(bpsql -d app_shop -c "SELECT string_agg(DISTINCT provider_bucket, ',') FROM storage.buckets")" = "dypai-private,dypai-public" ]
 check "older schema completed (system.pdf_documents, schedules.sync_attempts)" [ "$(bpsql -d app_shop -c "SELECT (to_regclass('system.pdf_documents') IS NOT NULL)::text || (SELECT count(*) FROM information_schema.columns WHERE table_schema='system' AND table_name='schedules' AND column_name='sync_attempts')")" = "true1" ]
@@ -274,9 +303,17 @@ done
 check "cron fires on box B ($n new tick(s))" [ "$n" -ge 1 ]
 
 step "re-import the same bundle (update, idempotent)"
+(cd "$B" && DYPAI_PROJECT="$PB" ./dypai new-app curso >"$WORK/newcurso.log" 2>&1) || { cat "$WORK/newcurso.log"; fail "new-app curso"; }
+check "a link to an app that has not been moved stays" [ "$(photo url 5)" = "https://curso.dypai.app/login" ]
+bpsql -d app_curso -c "CREATE TABLE public.links (url text); INSERT INTO public.links VALUES ('https://shop.dypai.app/tienda?x=1')" >/dev/null
+bpsql -d dypai_registry -c "INSERT INTO selfhost_moved_hosts SELECT 'curso.dypai.app', project_id, 'web' FROM selfhost_apps WHERE slug = 'curso'" >/dev/null
+echo 'const u="https://shop.dypai.app/tienda";' > "$B/apps/curso/dist/enlace.js"
 (cd "$WORK" && DYPAI_PROJECT="$PB" DYPAI_BUNDLE_PASSPHRASE="$PASS_PHRASE" "$B/dypai" import shop.dypai) > "$WORK/import2.log" 2>&1 || { cat "$WORK/import2.log"; fail "re-import"; }
 check "second import updates the same app" grep -q "App 'shop' updated" "$WORK/import2.log"
-check "still one app" [ "$(bpsql -d dypai_registry -c "SELECT count(*) FROM selfhost_apps")" = "1" ]
+check "still one app (plus the test's own)" [ "$(bpsql -d dypai_registry -c "SELECT count(*) FROM selfhost_apps")" = "2" ]
+check "links between two moved apps open each other here, whichever came first" \
+  [ "$(photo url 5) $(bpsql -d app_curso -c "SELECT url FROM public.links")" = "http://curso.localhost:$PORT/login $WEB/tienda?x=1" ]
+check "the other app's published web too" grep -q "$WEB/tienda" "$B/apps/curso/dist/enlace.js"
 out="$(curl -fsS "$API/api/v0/auth/get-session" -H "authorization: Bearer $OLD_SESSION")"
 check "old session still valid after re-import" [ "$(echo "$out" | json 'd["user"]["email"]')" = "$EMAIL" ]
 code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/api/v0/auth/sign-in/email" -H 'content-type: application/json' -d "{\"email\":\"$EMAIL\",\"password\":\"wrong\"}")"
@@ -293,6 +330,7 @@ out="$(curl -fsS "$API/api/v0/notes-list" -H "authorization: Bearer $OLD_JWT")"
 check "box export round-trips (2 notes, old JWT valid)" [ "$(echo "$out" | json 'len(d)')" = "2" ]
 got="$(curl -fsS "$(curl -fsS -X POST "$API/api/v0/download" -H "authorization: Bearer $NEW_JWT" -H 'content-type: application/json' -d '{"file_path":"docs/factura.txt"}' | json 'd["signed_url"]')")"
 check "file still there after box round-trip" [ "$got" = "$(cat "$WORK/file.txt")" ]
+check "public photo still there after box round-trip" [ "$(curl -fsS "$(photo url 1)")" = "FOTO-PROPIA" ]
 
 step "the MCP tool import_from_cloud (an update, with progress), then an expired code"
 RUNNER="$(command -v bun || command -v node)"

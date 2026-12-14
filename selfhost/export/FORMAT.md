@@ -41,7 +41,7 @@ The **project id is kept** on import. Storage keys are
 | `format`, `format_version` | `"dypai-app-bundle"`, `1`. A reader refuses other versions. |
 | `created_at`, `source.kind` | `cloud` or `selfhost`; `source.engine` = the cloud's `engine_versions` row when known |
 | `project` | `id`, `name`, `slug` (default app name on import), `subscription_plan`, `created_at` |
-| `domains` | `frontend_subdomain`, `custom` (active custom domains), `engine_url` |
+| `domains` | `frontend_subdomain`, `custom` (active custom domains), `engine_url`, `files_url` (only from a box: where its public files are served) |
 | `db` | `sha256` + `size_bytes` of `db.dump` (checked before restoring), `server_version`, `extensions`, `extra_roles` (non-standard roles that hold grants/policies in the dump), `applied_migrations` |
 | `keys` | `{"file":"keys.json","sealed_with":"scrypt+aes-256-gcm"}` |
 | `storage` | per bucket: `name`, `public`, `objects`, `bytes`; totals |

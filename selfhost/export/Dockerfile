@@ -10,5 +10,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /exporter
 COPY admin/commands/bundle.ts admin/commands/bundle.ts
-COPY export/export.ts export/export.ts
+COPY export/export.ts export/live-web.ts export/
 ENTRYPOINT ["bun", "/exporter/export/export.ts"]
