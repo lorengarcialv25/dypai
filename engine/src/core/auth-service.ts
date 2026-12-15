@@ -1291,12 +1291,16 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
 
     const signupRole = await resolveSignupDefaultRole();
     if (!signupRole.role) {
+      // The app's configuration, not a crash: 503 with a message the app can
+      // show, and the reason for its owner (a 500 read as "the server broke").
+      logger.warn(`[AuthService] Signup refused: ${signupRole.warning || "no default signup role"}`, { project_id: currentProjectId() });
       return Response.json(
         {
           error: "SIGNUP_ROLE_NOT_CONFIGURED",
-          message: signupRole.warning || "The app default signup role is not configured.",
+          message: "Sign-up is not available for this app right now. Please contact the app's owner.",
+          detail: `${signupRole.warning || "The app default signup role is not configured."} The app owner must create that role or set system.auth_config.default_signup_role to an existing one.`,
         },
-        { status: 500 },
+        { status: 503 },
       );
     }
   }

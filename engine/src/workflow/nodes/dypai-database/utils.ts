@@ -197,15 +197,18 @@ export const getTableRef = (sql: Sql, schema: string, table: string) => {
 /** Best-effort table name from SQL when node config has no table_name. */
 export const inferTableNameFromSql = (query?: string): string | undefined => {
   if (!query) return undefined;
+  // An identifier, plain or "quoted" (auth."user"); the schema part is optional.
+  const id = String.raw`(?:"[^"]+"|[a-zA-Z_][\w$]*)`;
+  const rel = String.raw`(${id}(?:\s*\.\s*${id})?)`;
   const patterns = [
-    /\bINSERT\s+INTO\s+(?:ONLY\s+)?((?:[a-zA-Z_][\w$]*\.)?[a-zA-Z_][\w$]*)/i,
-    /\bUPDATE\s+(?:ONLY\s+)?((?:[a-zA-Z_][\w$]*\.)?[a-zA-Z_][\w$]*)/i,
-    /\bDELETE\s+FROM\s+(?:ONLY\s+)?((?:[a-zA-Z_][\w$]*\.)?[a-zA-Z_][\w$]*)/i,
-    /\bFROM\s+(?:ONLY\s+)?((?:[a-zA-Z_][\w$]*\.)?[a-zA-Z_][\w$]*)/i,
+    new RegExp(String.raw`\bINSERT\s+INTO\s+(?:ONLY\s+)?${rel}`, "i"),
+    new RegExp(String.raw`\bUPDATE\s+(?:ONLY\s+)?${rel}`, "i"),
+    new RegExp(String.raw`\bDELETE\s+FROM\s+(?:ONLY\s+)?${rel}`, "i"),
+    new RegExp(String.raw`\bFROM\s+(?:ONLY\s+)?${rel}`, "i"),
   ];
   for (const pattern of patterns) {
     const match = query.match(pattern);
-    if (match?.[1]) return match[1];
+    if (match?.[1]) return match[1].replace(/\s+/g, "").replace(/"/g, "");
   }
   return undefined;
 };
@@ -259,7 +262,11 @@ export const normalizeDatabaseErrorMessage = (
         ? `One of the values does not match the expected type (${typeMatch}) in '${tableName}'.`
         : `One of the values does not match the expected type in '${tableName}'.`;
     } else if (/permission denied/i.test(errorMessage)) {
-      friendly = `No permission to access '${schemaName}.${tableName}'. Check your database policies or permissions.`;
+      // A schema-qualified name (auth.user) already says where it is: no "public." in front.
+      const qualified = tableName.includes(".") ? tableName : `${schemaName}.${tableName}`;
+      friendly = /^auth\./i.test(qualified)
+        ? `No permission to change '${qualified}': the sign-in tables (auth.*) are read-only for the app's SQL. Change users through the admin users API (/api/v0/admin/users) instead.`
+        : `No permission to access '${qualified}'. Check your database policies or permissions.`;
     } else if (/violates unique constraint/i.test(errorMessage)) {
       friendly = `Duplicate record in '${tableName}'. A value that must be unique already exists.`;
     } else if (/violates not-null constraint/i.test(errorMessage)) {

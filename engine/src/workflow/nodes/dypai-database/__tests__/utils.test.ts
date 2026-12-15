@@ -67,3 +67,25 @@ describe("normalizeDatabaseErrorMessage", () => {
     expect(message.toLowerCase()).toMatch(/where|limit|index/);
   });
 });
+
+describe("auth tables (read-only for the app's SQL)", () => {
+  it("infers quoted, schema-qualified names", () => {
+    expect(inferTableNameFromSql('UPDATE auth."user" SET role = $1 WHERE id = $2')).toBe("auth.user");
+    expect(inferTableNameFromSql('DELETE FROM "auth" . "session" WHERE true')).toBe("auth.session");
+  });
+
+  it("names the real table, not 'public.auth', and says how to change users", () => {
+    const msg = normalizeDatabaseErrorMessage("permission denied for table user", {
+      operation: "custom_query",
+      query: 'UPDATE auth."user" SET role = $1 WHERE id = $2',
+    });
+    expect(msg).not.toContain("public.auth");
+    expect(msg).toContain("'auth.user'");
+    expect(msg).toContain("/api/v0/admin/users");
+  });
+
+  it("keeps the public default for unqualified tables", () => {
+    const msg = normalizeDatabaseErrorMessage("permission denied for table notes", { table: "notes" });
+    expect(msg).toContain("'public.notes'");
+  });
+});
