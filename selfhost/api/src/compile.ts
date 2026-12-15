@@ -13,8 +13,7 @@
 import { readdir, readFile, lstat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import YAML from "yaml";
-// @ts-ignore — plain JS module of the published MCP package
-import { deserializeEndpoint } from "@dypai-ai/mcp/src/tools/sync/codec.js";
+import { withoutComputeArtifacts, yamlToRow } from "./yaml-codec";
 import { buildEffectivePushPayloads } from "../vendor/backend-compiler/src/effectiveWorkflows";
 import { filterSnapshotFiles, withMaterializedSnapshot } from "../vendor/backend-compiler/src/snapshot";
 
@@ -93,7 +92,7 @@ async function compileYaml(root: string, files: string[], credNameToId: Record<s
         const abs = join(root, "dypai", String(ref).replace(/^\.\//, ""));
         try { refCache.set(abs, await readFile(abs, "utf8")); } catch { /* reported by readRef */ }
       }
-      const row = deserializeEndpoint(doc, {
+      const row = yamlToRow(doc, {
         credNameToId,
         groupNameToId: {},
         endpointNameToId: {},
@@ -158,7 +157,7 @@ async function compileFlows(root: string, files: string[]): Promise<CompileResul
     name: p.name,
     method: String(p.method || "POST").toUpperCase(),
     description: p.description ?? null,
-    workflow_code: p.workflow_code,
+    workflow_code: withoutComputeArtifacts(p.workflow_code),
     workflow: p.workflow ?? null,
     workflow_source: p.workflow_source ?? null,
     workflow_registry_versions: p.workflow_registry_versions ?? {},

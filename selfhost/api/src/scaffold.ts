@@ -6,8 +6,7 @@
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import YAML from "yaml";
-// @ts-ignore — plain JS module of the published MCP package
-import { serializeEndpoint } from "@dypai-ai/mcp/src/tools/sync/codec.js";
+import { rowToYaml } from "./yaml-codec";
 import { appDb, publicUrl, type App } from "./box";
 
 const TEMPLATE = join(import.meta.dir, "..", "templates", "AGENTS.md");
@@ -40,7 +39,7 @@ export async function scaffoldFromLive(app: App, dir: string): Promise<number> {
     // Triggers may live only in the execution_config column (rows not written by push).
     const wc = row.workflow_code || {};
     if (!wc.execution_config && row.execution_config) row.workflow_code = { ...wc, execution_config: row.execution_config };
-    const { doc, extractedFiles } = serializeEndpoint(row, mapsCtx);
+    const { doc, extractedFiles } = rowToYaml(row, mapsCtx);
     const group = doc.group;
     delete doc.group; // the folder carries the group
     await put(`dypai/endpoints/${group ? `${group}/` : ""}${row.name}.yaml`, YAML.stringify(doc, { lineWidth: 0 }));
