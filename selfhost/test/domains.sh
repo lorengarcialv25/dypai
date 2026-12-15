@@ -217,6 +217,27 @@ check "preflight (OPTIONS) allows it with credentials" has "$pre" "access-contro
 check "the base address keeps credentials" has "$(curl -s -D - -o /dev/null "$API/api/v0/hello" -H "Origin: http://demo.localhost:$PORT" | tr -d '\r')" "access-control-allow-credentials: true"
 check "a sibling app still does not get them" lacks "$(curl -s -D - -o /dev/null "$API/api/v0/hello" -H "Origin: http://other.localhost:$PORT" | tr -d '\r')" "access-control-allow-credentials"
 check "nor a lookalike domain" lacks "$(curl -s -D - -o /dev/null "$API/api/v0/hello" -H "Origin: http://mitienda.test.evil.example:$PORT" | tr -d '\r')" "access-control-allow-credentials"
+
+step "the app's web hosted elsewhere: ./dypai web-origin"
+EXT="https://mitienda.vercel.example"
+ext() { curl -s -D - -o /dev/null "$API/api/v0/hello" -H "Origin: $EXT" | tr -d '\r'; }
+check "before: an outside web gets no credentials" lacks "$(ext)" "access-control-allow-credentials"
+out="$(./dypai web-origin add demo 'https://MiTienda.Vercel.Example/' 2>&1)"
+check "web-origin add cleans the address ($out)" has "$out" "ok: $EXT"
+for _ in $(seq 1 20); do has "$(ext)" "access-control-allow-credentials: true" && break; sleep 1; done
+check "after: it gets Allow-Credentials for its exact origin" has "$(ext)" "access-control-allow-credentials: true" "access-control-allow-origin: $EXT"
+check "a lookalike of it still does not" lacks "$(curl -s -D - -o /dev/null "$API/api/v0/hello" -H "Origin: https://mitienda.vercel.example.evil.example" | tr -d '\r')" "access-control-allow-credentials"
+check "other apps do not get it" python3 -c "
+import sys; c=open('.state/Caddyfile').read(); i=c.index('api.other'); j=c.find(chr(10)*2, i); sys.exit(1 if 'vercel' in c[i:j if j > 0 else len(c)] else 0)"
+code="$(curl -s -o "$WORK/r.json" -w '%{http_code}' -X POST "$API/api/v0/auth/sign-up/email" -H "Origin: $EXT" -H 'content-type: application/json' -d "{\"email\":\"ext-$$@example.test\",\"password\":\"Ext-pass-1234\",\"name\":\"Ext\"}")"
+check "sign-up from the outside web → 200 ($code)" [ "$code" = "200" ]
+out="$(./dypai web-origin add demo http://evil.example 2>&1 || true)"
+check "plain http (not localhost) is refused" has "$out" "only https://"
+out="$(./dypai web-origin list demo 2>&1)"
+check "web-origin list shows it" has "$out" "$EXT"
+./dypai web-origin rm demo "$EXT" >/dev/null
+for _ in $(seq 1 20); do lacks "$(ext)" "access-control-allow-credentials" && break; sleep 1; done
+check "removed: no credentials again" lacks "$(ext)" "access-control-allow-credentials"
 EMAIL="dom-$$@example.test"; PASS="Dom-pass-1234"
 code="$(curl -s -o "$WORK/r.json" -w '%{http_code}' -X POST "$API/api/v0/auth/sign-up/email" "${ORIGIN_HDR[@]}" -H 'content-type: application/json' -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\",\"name\":\"Dom\"}")"
 check "sign-up from the own domain → 200 ($code)" [ "$code" = "200" ]

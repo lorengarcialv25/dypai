@@ -11,6 +11,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { caddyGlobalOptions, caddySiteHardening } from "./caddy-hardening";
 import { PUBLIC_FILES_PATH } from "./cloud-urls";
+import { webOrigins } from "./web-origins";
 
 type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<any[]>;
 
@@ -33,6 +34,8 @@ export async function renderCaddyfile(registry: Sql, root: string): Promise<numb
   // A redirect to a host that is not live yet would lead nowhere: serve the web there meanwhile.
   const live = new Set(active.map((d: any) => d.host));
   const own = active.map((d: any) => (d.redirect_to && !live.has(d.redirect_to) ? { ...d, redirect_to: null } : d));
+  // Webs of an app hosted elsewhere that the owner allowed (./dypai web-origin).
+  const outside = await webOrigins(registry);
   const servedBy = (slug: string) => own.filter((d: any) => d.app === slug && !d.redirect_to).map((d: any) => d.host as string);
   const s = scheme();
   const site = (host: string) => (s === "http" ? `http://${host}${portSuffix()}` : `${host}${portSuffix()}`);
@@ -97,6 +100,8 @@ export async function renderCaddyfile(registry: Sql, root: string): Promise<numb
     out.push("\t@foreign_origin {");
     out.push("\t\theader Origin *");
     for (const h of [app.domain, ...ownHosts]) out.push(`\t\tnot header Origin ${publicUrl(h)}`);
+    // …and its webs hosted elsewhere (admin/lib/web-origins.ts: exact, validated origins).
+    for (const o of outside.get(app.slug) || []) out.push(`\t\tnot header Origin ${o}`);
     out.push("\t}");
     out.push("\theader @foreign_origin -Access-Control-Allow-Credentials");
     out.push("\treverse_proxy engine:8000 {");

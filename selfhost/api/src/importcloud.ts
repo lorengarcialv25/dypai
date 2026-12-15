@@ -61,13 +61,14 @@ export function startImport(body: any): Job {
   jobs.set(job.id, job);
   busy = job.id;
   for (const [k, j] of jobs) if (j.state !== "running" && jobs.size > 20) jobs.delete(k);
-  void run(job, token, passphrase, slug, domain).finally(() => { busy = null; });
+  const schedulesOn = body?.schedules_on === true;
+  void run(job, token, passphrase, slug, domain, schedulesOn).finally(() => { busy = null; });
   return job;
 }
 
 // ─── the import ──────────────────────────────────────────────────────────────
 
-async function run(job: Job, token: string, passphrase: string, slug?: string, domain?: string) {
+async function run(job: Job, token: string, passphrase: string, slug?: string, domain?: string, schedulesOn = false) {
   const say = (line: string) => {
     const clean = line.split(token).join("[code]").split(passphrase).join("[code]");
     job.log.push(clean);
@@ -90,7 +91,7 @@ async function run(job: Job, token: string, passphrase: string, slug?: string, d
 
     mod.setImportOutput(say);
     mod.setImportPassphrase(passphrase);
-    const args = [dir, ...(slug ? ["--slug", slug] : []), ...(domain ? ["--domain", domain] : [])];
+    const args = [dir, ...(slug ? ["--slug", slug] : []), ...(domain ? ["--domain", domain] : []), ...(schedulesOn ? ["--schedules-on"] : [])];
     await mod.importPrepare(args); // checksum of db.dump + the passphrase opens the keys, before touching anything
     const plan = await readPlan(dir);
 

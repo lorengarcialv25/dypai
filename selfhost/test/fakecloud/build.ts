@@ -59,6 +59,25 @@ async function prepareSource(slug: string) {
     { name: "npm-thing", method: "POST", cfg: { triggers: { http_api: { enabled: true, auth_mode: "jwt" } } },
       wf: { schema_version: "2.0", nodes: [{ node_type: "javascript_code", id: "main", is_return: true, parameters: { code: 'import _ from "npm:lodash@4";\nreturn _.chunk([1,2,3],2);' } }], edges: [] } },
   ];
+  // A code step as DYPAI cloud stores it: compiled by Compute (the reference
+  // in the node AND in metadata), a timeout, a variable equal to its id.
+  const ref = { artifactHash: "a".repeat(64), sourceHash: "b".repeat(64), runtime: "deno-v1", capabilities: [], httpAllowedHosts: [], limits: { timeoutMs: 5000 } };
+  await db`INSERT INTO system.compute_artifacts (artifact_hash, source_hash, bundle_hash, runtime, bundle_format, compiler_version,
+             object_key, source_bytes, bundle_bytes, manifest, status, ready_at, last_verified_at)
+           VALUES (${ref.artifactHash}, ${ref.sourceHash}, ${"c".repeat(64)}, 'deno-v1', 'source-v1', 'test', 'artifacts/x', 10, 10,
+                   ${db.json({ ...ref, nodeId: "main", endpointId: "code-step" } as any)}, 'ready', now(), now())`;
+  endpoints.push({ name: "code-step", method: "POST", cfg: { triggers: { http_api: { enabled: true, auth_mode: "public" } } },
+    wf: { schema_version: "2.0", timeout_seconds: 45, metadata: { compute_artifacts: { main: ref }, source: "studio" },
+      nodes: [{ node_type: "javascript_code", id: "main", variable: "main", is_return: true, parameters: { code: "return { n: 41 + 1 };", compute_artifact: ref } }],
+      edges: [], execution_config: { triggers: { http_api: { enabled: true, auth_mode: "public" } } } } } as any);
+  // A Telegram bot: its trigger points Telegram at the server that activates it.
+  endpoints.push({ name: "bot-in", method: "POST", cfg: { triggers: { http_api: { enabled: false } } },
+    wf: { schema_version: "2.0", nodes: [{ node_type: "telegram_trigger", id: "start", parameters: { operation: "on_message" } }, ret({ ok: true })],
+      edges: [{ source: "start", target: "main" }] } } as any);
+  // Endpoints that write auth.* tables (refused here: the import must say so).
+  endpoints.push({ name: "make-admin", method: "POST", cfg: { triggers: { http_api: { enabled: true, auth_mode: "jwt" } } },
+    wf: { schema_version: "2.0", nodes: [{ node_type: "dypai_database", id: "main", is_return: true,
+      parameters: { operation: "custom_query", query: 'UPDATE auth."user" SET role = \'admin\' WHERE id = ${current_user.id}' } }], edges: [] } } as any);
   for (const ep of endpoints) {
     // jsonb as a SQL literal: a string parameter would be stored as a JSON string.
     const lit = (v: unknown) => `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb`;

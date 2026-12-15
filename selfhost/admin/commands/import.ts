@@ -27,6 +27,7 @@ import {
 } from "./bundle.ts";
 import { sampleIndexHtml } from "../sample.ts";
 import { ensureTenantRole } from "../lib/tenant-role.ts";
+import { REGISTERING_TRIGGERS, ensureTriggersTable, holdSchedules, readSchedules, registeringTrigger, type ScheduleState } from "../lib/automations.ts";
 import { DomainInputError, planHosts, trustedDomainValue } from "../lib/domains-core.ts";
 import {
   CLOUD_FILE_HOSTS, copyFiles, mentionedFiles, moves, publicFilesBase, rewriteDatabase, rewriteFolder, rewriteText, type Move,
@@ -164,9 +165,15 @@ export async function importPrepare(args: string[]) {
       const [has] = await reg`SELECT 1 FROM pg_roles WHERE rolname = ${r}`;
       if (!has) { await reg.unsafe(`CREATE ROLE "${r}" NOLOGIN`); created.push(r); }
     }
+    // A re-import replaces the database: remember which crons the owner has
+    // running here, so the update keeps them as they are (admin/lib/automations.ts).
+    if (mode === "update") {
+      const old = connect(dbName);
+      try { writeFileSync(`${dir}/schedules-before.json`, JSON.stringify(await readSchedules(old))); } finally { await old.end(); }
+    }
     writeFileSync(`${dir}/plan.env`, [
       `MODE=${mode}`, `SLUG=${slug}`, `DOMAIN=${domain}`, `PROJECT_ID=${pid}`, `DB_NAME=${dbName}`,
-      `INCOMING_DB=${incoming}`, `TEMP_ROLES=${created.join(",")}`, "",
+      `INCOMING_DB=${incoming}`, `TEMP_ROLES=${created.join(",")}`, `SCHEDULES=${flags["schedules-on"] ? "on" : "held"}`, "",
     ].join("\n"));
     say(`${mode === "update" ? "Updating" : "Importing"} '${m.project.name}' as app '${slug}' (${domain}), project ${pid}`);
     say(`  from ${m.source.kind} export of ${m.created_at} · ${m.counts?.auth_users ?? "?"} users · ${m.storage.objects} files`);
@@ -282,6 +289,50 @@ async function planSeedOnTop(db: postgres.Sql, dir: string) {
   return stats;
 }
 
+/** Column types of the box's app template: "schema.table.column" → first word of the type ("text", "uuid"…). */
+function templateColumnTypes(): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const b of splitDump(readFileSync(`${ROOT}/seed/project-db.sql`, "utf8")).blocks) {
+    if (b.type !== "TABLE") continue;
+    const body = /\(\n([\s\S]*)\n\);/.exec(b.text)?.[1] || "";
+    for (const raw of body.split("\n")) {
+      const line = raw.trim().replace(/,$/, "");
+      if (!line || /^(CONSTRAINT|PRIMARY|UNIQUE|CHECK|EXCLUDE|FOREIGN)\b/.test(line)) continue;
+      const m = /^("[^"]+"|\S+)\s+(\S+)/.exec(line);
+      if (m) out.set(`${b.schema}.${unq(b.name)}.${unq(m[1])}`, m[2].toLowerCase());
+    }
+  }
+  return out;
+}
+
+/**
+ * Older DYPAI cloud projects have `created_by` (and a few `user_id`) columns
+ * of type uuid where the current template, and the code that writes them
+ * (push: 'selfhost-push'; better-auth ids are not uuids), use text. The cloud
+ * fixed this with `ALTER … TYPE text USING …::text` only in projects it
+ * re-initialised. Do the same here, for every system/storage column that is
+ * uuid in the bundle and text in the template (lossless). Returns what changed.
+ */
+export async function alignColumnTypes(db: postgres.Sql, template = templateColumnTypes()): Promise<string[]> {
+  const cols = await db`
+    SELECT table_schema AS s, table_name AS t, column_name AS c
+      FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
+     WHERE table_schema IN ('system', 'storage') AND t.table_type = 'BASE TABLE' AND c.data_type = 'uuid'`;
+  const changed: string[] = [];
+  for (const r of cols) {
+    if (template.get(`${r.s}.${r.t}.${r.c}`) !== "text") continue;
+    const q = (x: string) => `"${String(x).replace(/"/g, '""')}"`;
+    try {
+      await db.unsafe(`ALTER TABLE ${q(r.s)}.${q(r.t)} ALTER COLUMN ${q(r.c)} TYPE text USING ${q(r.c)}::text`);
+      changed.push(`${r.s}.${r.t}.${r.c}`);
+    } catch (e: any) {
+      say(`    note: ${r.s}.${r.t}.${r.c} stays uuid (${String(e?.message || e).slice(0, 120)}); writes of non-uuid values there will fail`);
+    }
+  }
+  if (changed.length) say(`  schema: ${changed.length} column(s) changed from uuid to text as in this box's template (${changed.join(", ")})`);
+  return changed;
+}
+
 /**
  * DYPAI cloud puts `public.user_search(text)` in every app database: the
  * connection pooler's password lookup (SECURITY DEFINER, reads pg_shadow).
@@ -318,6 +369,13 @@ export async function importPostRestore(args: string[]) {
       if (has) await db.unsafe(`DROP OWNED BY "${r}"`);
     }
     if (m.source.kind === "cloud") await dropCloudPoolerLookup(db);
+    await alignColumnTypes(db);
+    if (m.source.kind === "cloud" && plan.SCHEDULES !== "on") {
+      // Before the database goes live: its crons never run here at the same time as in the cloud.
+      const beforeFile = `${dir}/schedules-before.json`;
+      const before: ScheduleState[] | null = existsSync(beforeFile) ? JSON.parse(readFileSync(beforeFile, "utf8")) : null;
+      writeFileSync(`${dir}/schedules-paused.json`, JSON.stringify(await holdSchedules(db, before)));
+    }
     const stats = await planSeedOnTop(db, dir);
     say(`  schema: +${stats.tables} table(s), +${stats.columns} column(s), +${stats.functions} function(s) from this box's app template`);
   } finally {
@@ -553,6 +611,9 @@ export async function importFinish(args: string[], deps: Deps) {
         await tx`INSERT INTO project_domains (project_id, domain) VALUES (${pid}, ${trustedDomainValue(d.host, deps.publicUrl)})
                  ON CONFLICT DO NOTHING`;
       }
+      // …and its webs hosted elsewhere (./dypai web-origin).
+      const outside = await tx.savepoint((sp) => sp`SELECT origin FROM selfhost_web_origins WHERE app = ${slug}`).catch(() => [] as any[]);
+      for (const o of outside) await tx`INSERT INTO project_domains (project_id, domain) VALUES (${pid}, ${o.origin}) ON CONFLICT DO NOTHING`;
     });
   } finally {
     await reg.end();
@@ -636,22 +697,38 @@ export async function importFinish(args: string[], deps: Deps) {
 
   const sched = await deps.engineInternal(a, "/internal/schedules/sync", { full_resync: true }).catch((e: any) => ({ error: e.message }));
   say(`- schedules: ${JSON.stringify(sched.counts || sched)}`);
+  const held = m.source.kind === "cloud" && plan.SCHEDULES !== "on";
   const appDb = connect(dbName);
+  const regT = connect("dypai_registry");
   let trig = 0, trigErr: string[] = [];
+  const heldBots: { endpoint: string; provider: string }[] = [];
   try {
+    await ensureTriggersTable(regT);
+    const on = new Set((await regT`SELECT endpoint FROM selfhost_triggers_on WHERE project_id = ${pid}::uuid`).map((r: any) => r.endpoint));
     const eps = await appDb`
-      SELECT id::text, name FROM system.endpoints
+      SELECT id::text, name, workflow_code FROM system.endpoints
       WHERE is_active AND (workflow_code::text ~ '_trigger' OR workflow_code::text ~ '"webhook"'
                            OR coalesce(workflow::text, '') ~ '_trigger')`;
     for (const ep of eps) {
-      try { await deps.engineInternal(a, "/internal/triggers/sync", { endpoint_id: ep.id }); trig++; }
-      catch (e: any) { trigErr.push(`${ep.name}: ${String(e.message).slice(0, 160)}`); }
+      // A bot registers this server with its provider (Telegram, Twilio): that would take it from the cloud app.
+      const bot = registeringTrigger(ep.workflow_code);
+      if (bot && held && !on.has(ep.name)) { heldBots.push({ endpoint: ep.name, provider: REGISTERING_TRIGGERS[bot] }); continue; }
+      try {
+        await deps.engineInternal(a, "/internal/triggers/sync", { endpoint_id: ep.id }); trig++;
+        if (bot) await regT`INSERT INTO selfhost_triggers_on (project_id, endpoint) VALUES (${pid}, ${ep.name}) ON CONFLICT DO NOTHING`;
+      } catch (e: any) { trigErr.push(`${ep.name}: ${String(e.message).slice(0, 160)}`); }
     }
   } finally {
     await appDb.end();
+    await regT.end();
   }
   say(`- triggers: ${trig} endpoint(s) synced${trigErr.length ? `, ${trigErr.length} failed` : ""}`);
   for (const e of trigErr) say(`    ${e}`);
+  const nb = connect(dbName);
+  let notes: string[] = [];
+  try { notes = await appNotes(nb); } finally { await nb.end(); }
+  const pausedFile = `${dir}/schedules-paused.json`;
+  const paused: ScheduleState[] = held && existsSync(pausedFile) ? JSON.parse(readFileSync(pausedFile, "utf8")) : [];
 
   // Report.
   const local = env("BASE_DOMAIN", "localhost") === "localhost";
@@ -672,12 +749,72 @@ export async function importFinish(args: string[], deps: Deps) {
     say("  The day of the switch, point them here (A record → this server's IP): they go live by");
     say(`  themselves within minutes. Records and check: ./dypai domain check ${slug} (or the panel, «Tu dominio»).`);
   }
+  if (paused.length || heldBots.length) {
+    say("");
+    say(`PAUSED on this server: ${paused.length} scheduled task(s) and ${heldBots.length} bot(s). The app in DYPAI cloud`);
+    say("still runs them; on in both places they would run twice (e.g. a payment sync, an email).");
+    for (const s of paused) say(`  - scheduled task '${s.endpoint}' (${s.cron})`);
+    for (const b of heldBots) say(`  - ${b.provider} bot '${b.endpoint}' (still connected to DYPAI cloud)`);
+    say("  The day of the switch, switch them off in DYPAI cloud and on here:");
+    say(`    ./dypai schedules ${slug} on --all        (one: ./dypai schedules ${slug} on <name>; see them: ./dypai schedules ${slug})`);
+    say("  (or ask your AI: tool set_schedules). A re-import keeps what you switched on here.");
+    say("  To import with them already on: --schedules-on.");
+  }
+  if (notes.length) {
+    say("");
+    say(`To fix in the app (${notes.length}):`);
+    for (const n of notes) say(`  - ${n}`);
+  }
   const warnings = m.warnings || [];
   if (warnings.length) {
     say("");
     say(`Warnings from the export (${warnings.length}):`);
     for (const w of warnings) say(`  - [${w.code}] ${w.message}`);
   }
+}
+
+const AUTH_WRITE = /\b(?:insert\s+into|update|delete\s+from|truncate(?:\s+table)?)\s+(?:only\s+)?"?auth"?\s*\.\s*"?(\w+)"?/i;
+
+/** Every string inside a JSON value (SQL of database steps, code of code steps…). */
+function strings(v: unknown, out: string[] = []): string[] {
+  if (typeof v === "string") out.push(v);
+  else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
+  else if (v && typeof v === "object") Object.values(v).forEach((x) => strings(x, out));
+  return out;
+}
+
+/**
+ * Things that worked (or seemed to) in DYPAI cloud and will not here, found
+ * by reading the app: told in the import's report, nothing is changed.
+ *  - endpoints whose SQL writes the sign-in tables (auth.*): read-only for an
+ *    app's SQL on this server (admin/lib/tenant-role.ts);
+ *  - the default sign-up role missing from system.roles: every public sign-up
+ *    is refused until it exists.
+ */
+export async function appNotes(db: postgres.Sql): Promise<string[]> {
+  const notes: string[] = [];
+  const eps = await db`SELECT name, workflow_code, workflow FROM system.endpoints WHERE is_active ORDER BY name`.catch(() => [] as any[]);
+  const writers: string[] = [];
+  for (const e of eps) {
+    const hit = strings([e.workflow_code, e.workflow]).map((t) => AUTH_WRITE.exec(t)).find(Boolean);
+    if (hit) writers.push(`${e.name} (auth.${hit[1]})`);
+  }
+  if (writers.length) {
+    notes.push(`${writers.length} endpoint(s) change the sign-in tables with SQL: ${writers.join(", ")}. On this server those tables`
+      + " (auth.*) are read-only for the app's SQL, so these calls fail (\"No permission to change 'auth.user'\"). Change users"
+      + " through the engine's admin users API instead (/api/v0/admin/users: PUT /users/:id, POST /users/:id/role…), or ask your AI to.");
+  }
+  const [cfg] = await db`SELECT allow_public_signup, NULLIF(TRIM(default_signup_role), '') AS role FROM system.auth_config WHERE id = 'default'`.catch(() => [] as any[]);
+  if (cfg && cfg.allow_public_signup) {
+    const roles = (await db`SELECT name FROM system.roles ORDER BY name`.catch(() => [] as any[])).map((r: any) => r.name);
+    if (!cfg.role || !roles.includes(cfg.role)) {
+      notes.push(`New users cannot sign up: the app's default sign-up role ${cfg.role ? `'${cfg.role}' does not exist` : "is not set"} (it was`
+        + ` like this in DYPAI cloud too). Roles of the app: ${roles.join(", ") || "none"}. Create it with a migration, e.g.`
+        + ` INSERT INTO system.roles (name, description) VALUES ('${cfg.role || "viewer"}', 'Users who sign up');`
+        + " or point system.auth_config.default_signup_role at an existing role.");
+    }
+  }
+  return notes;
 }
 
 /**

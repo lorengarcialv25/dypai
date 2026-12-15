@@ -26,7 +26,7 @@ import { TICK_ENDPOINT } from "./sample";
 import { ensureTenantRole, lockDownPlatformDatabases } from "./lib/tenant-role";
 import { createApp, waitForEngine } from "./lib/new-app";
 import { renderCaddyfile } from "./lib/caddyfile";
-import { importPrepare, importPostRestore, importFinish, exportBox } from "./commands/import";
+import { importPrepare, importPostRestore, importFinish, exportBox, alignColumnTypes } from "./commands/import";
 
 const env = (name: string, fallback = ""): string => (process.env[name] ?? fallback).trim();
 
@@ -317,6 +317,9 @@ async function tenantRoles(slug?: string) {
   for (const a of apps) {
     const { role, warnings } = await ensureTenantRole({ dbName: a.db_name });
     console.log(`${a.slug}: role ${role} ready${warnings.length ? ` (${warnings.length} warning(s): ${warnings.join("; ")})` : ""}`);
+    // Apps imported before the import aligned column types (uuid created_by from older cloud projects).
+    const appDb = postgres(pgUrl(a.db_name), { max: 1, onnotice: () => {} });
+    try { await alignColumnTypes(appDb); } catch (e: any) { console.log(`${a.slug}: column types not checked (${e?.message || e})`); } finally { await appDb.end(); }
   }
 }
 

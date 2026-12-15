@@ -149,6 +149,12 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO studio_sql;
 -- An older project: a system table and a column the current template has.
 DROP TABLE system.pdf_documents;
 ALTER TABLE system.schedules DROP COLUMN sync_attempts;
+-- Older projects: created_by of type uuid (the template and push write text).
+ALTER TABLE system.endpoints ALTER COLUMN created_by TYPE uuid USING NULL;
+ALTER TABLE system.endpoints_group ALTER COLUMN created_by TYPE uuid USING NULL;
+INSERT INTO system.endpoints_group (name, created_by) VALUES ('viejo', '00000000-0000-4000-8000-0000000000aa');
+-- A default sign-up role that does not exist (it happens in the cloud too).
+UPDATE system.auth_config SET default_signup_role = 'socio';
 -- What the exporter needs in production: read everything, bypass RLS (pg_dump
 -- refuses to dump RLS tables otherwise), write nothing.
 CREATE ROLE exporter_ro LOGIN BYPASSRLS PASSWORD 'ro-pass' IN ROLE pg_read_all_data;
@@ -295,12 +301,58 @@ check "import gave the app its own role (tenant_app_shop owns public.notes)" \
   [ "$(bpsql -d app_shop -c "SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'notes'")" = "tenant_app_shop" ]
 check "tenant_app_shop is not a superuser and cannot connect to the registry" \
   [ "$(bpsql -d postgres -c "SELECT rolsuper::text || has_database_privilege('tenant_app_shop', 'dypai_registry', 'CONNECT')::text FROM pg_roles WHERE rolname = 'tenant_app_shop'")" = "falsefalse" ]
+check "older uuid created_by columns are text now, as in the template" \
+  [ "$(bpsql -d app_shop -c "SELECT string_agg(data_type, ',' ORDER BY table_name) FROM information_schema.columns WHERE table_schema = 'system' AND table_name IN ('endpoints', 'endpoints_group') AND column_name = 'created_by'")" = "text,text" ]
+check "the report names the endpoint that writes auth.* and the missing sign-up role" \
+  sh -c "grep -q 'make-admin (auth.user)' '$WORK/import1.log' && grep -q '/api/v0/admin/users' '$WORK/import1.log' && grep -q \"sign-up role 'socio' does not exist\" '$WORK/import1.log'"
+out="$(curl -s -w ' %{http_code}' -X POST "$API/api/v0/auth/sign-up/email" -H 'content-type: application/json' -d '{"email":"nuevo@example.com","password":"Nuevo-pass-123","name":"N"}')"
+check "sign-up with that role missing: a clear 503, not a 500 ($(echo "$out" | tail -c 4))" sh -c "echo '$out' | grep -q 'SIGNUP_ROLE_NOT_CONFIGURED' && echo '$out' | grep -q ' 503$'"
+
+step "scheduled tasks and bots arrive paused (the cloud app still runs them)"
+check "the import says so, with the command to switch them on" \
+  sh -c "grep -q 'PAUSED on this server: 1 scheduled task(s) and 1 bot(s)' '$WORK/import1.log' && grep -q 'dypai schedules shop on --all' '$WORK/import1.log' && grep -q \"Telegram bot 'bot-in'\" '$WORK/import1.log'"
+check "the cron is off in the database" [ "$(bpsql -d app_shop -c "SELECT string_agg(is_active::text, ',') FROM system.schedules")" = "false" ]
+sleep 70
+check "…and does not fire" [ "$(bpsql -d app_shop -c "SELECT count(*) FROM public.ticks WHERE fired_at > '$T0'")" = "0" ]
+out="$(cd "$B" && DYPAI_PROJECT="$PB" ./dypai schedules shop 2>/dev/null)"
+check "./dypai schedules lists both as off" sh -c "echo '$out' | grep -q '\[off\] tarea programada  tick' && echo '$out' | grep -q '\[off\] bot de Telegram  bot-in'"
+(cd "$B" && DYPAI_PROJECT="$PB" ./dypai schedules shop on tick) | sed 's/^/     /'
 n=0
 for i in $(seq 1 45); do
   n="$(bpsql -d app_shop -c "SELECT count(*) FROM public.ticks WHERE fired_at > '$T0'")"
   [ "$n" -ge 1 ] && break; sleep 2
 done
-check "cron fires on box B ($n new tick(s))" [ "$n" -ge 1 ]
+check "switched on by name, the cron fires on box B ($n new tick(s))" [ "$n" -ge 1 ]
+
+step "pull → push of the moved app (code step compiled by DYPAI Compute; uuid created_by)"
+(cd "$WORK" && DYPAI_PROJECT="$PB" "$B/dypai" pull shop code/shop) >/dev/null
+check "pulled YAML keeps timeout_seconds and drops the Compute reference" \
+  sh -c "grep -q 'timeout_seconds: 45' '$WORK/code/shop/dypai/endpoints/code-step.yaml' && ! grep -rq compute_artifact '$WORK/code/shop/dypai'"
+rm -f "$WORK/code/shop/dypai/endpoints/npm-thing.yaml"   # npm: needs DYPAI cloud (the push would refuse it)
+mkdir -p "$WORK/code/shop/dypai/endpoints/nuevos"
+cat > "$WORK/code/shop/dypai/endpoints/nuevos/saludo.yaml" <<'YAML'
+name: saludo
+method: GET
+trigger:
+  http_api:
+    auth_mode: public
+workflow:
+  nodes:
+    - id: main
+      type: set_fields
+      return: true
+      operation: compose
+      fields:
+        hola: mundo
+YAML
+out="$(cd "$WORK" && DYPAI_PROJECT="$PB" "$B/dypai" push shop code/shop --no-migrate -m 'tras la mudanza' 2>&1)" || { echo "$out"; fail "push after pull"; }
+check "push after pull works and creates an endpoint in a new group" sh -c "echo '$out' | grep -q saludo"
+check "the push leaves the paused bot alone (not registered with Telegram)" sh -c "! echo '$out' | grep -q 'trigger sync bot-in' && [ \"\$(cd '$B' && docker compose -p '$PB' exec -T postgres psql -U postgres -qAt -d dypai_registry -c 'SELECT count(*) FROM selfhost_triggers_on')\" = 0 ]"
+check "the new endpoint answers" [ "$(curl -fsS "$API/api/v0/saludo" | json 'd["hola"]')" = "mundo" ]
+row="$(bpsql -d app_shop -c "SELECT (workflow_code->>'timeout_seconds') || ',' || (workflow_code->'metadata'->>'source') || ',' || (workflow_code::text LIKE '%compute_artifact%')::text FROM system.endpoints WHERE name = 'code-step'")"
+check "code-step after the round trip: timeout, metadata kept; no Compute reference ($row)" [ "$row" = "45,studio,false" ]
+check "code-step still runs (on this server's JS runner)" sh -c "curl -fsS -X POST '$API/api/v0/code-step' -H 'content-type: application/json' -d '{}' | grep -q 42"
+check "the push left the cron switched on (it is not declared in any file)" [ "$(bpsql -d app_shop -c 'SELECT bool_and(is_active)::text FROM system.schedules')" = "true" ]
 
 step "re-import the same bundle (update, idempotent)"
 (cd "$B" && DYPAI_PROJECT="$PB" ./dypai new-app curso >"$WORK/newcurso.log" 2>&1) || { cat "$WORK/newcurso.log"; fail "new-app curso"; }
@@ -310,6 +362,8 @@ bpsql -d dypai_registry -c "INSERT INTO selfhost_moved_hosts SELECT 'curso.dypai
 echo 'const u="https://shop.dypai.app/tienda";' > "$B/apps/curso/dist/enlace.js"
 (cd "$WORK" && DYPAI_PROJECT="$PB" DYPAI_BUNDLE_PASSPHRASE="$PASS_PHRASE" "$B/dypai" import shop.dypai) > "$WORK/import2.log" 2>&1 || { cat "$WORK/import2.log"; fail "re-import"; }
 check "second import updates the same app" grep -q "App 'shop' updated" "$WORK/import2.log"
+check "re-import keeps the cron the owner switched on, the bot still off" \
+  sh -c "[ '$(bpsql -d app_shop -c 'SELECT bool_and(is_active)::text FROM system.schedules')' = true ] && grep -q 'PAUSED on this server: 0 scheduled task(s) and 1 bot(s)' '$WORK/import2.log'"
 check "still one app (plus the test's own)" [ "$(bpsql -d dypai_registry -c "SELECT count(*) FROM selfhost_apps")" = "2" ]
 check "links between two moved apps open each other here, whichever came first" \
   [ "$(photo url 5) $(bpsql -d app_curso -c "SELECT url FROM public.links")" = "http://curso.localhost:$PORT/login $WEB/tienda?x=1" ]

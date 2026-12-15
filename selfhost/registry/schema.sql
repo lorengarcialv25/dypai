@@ -181,3 +181,21 @@ CREATE TABLE IF NOT EXISTS engine_logs (
     environment   TEXT
 );
 CREATE INDEX IF NOT EXISTS engine_logs_project_time ON engine_logs (project_id, time DESC);
+
+-- Bots of an app (Telegram, Twilio) the owner switched on on this server.
+-- An app imported from DYPAI cloud leaves them registered with the cloud
+-- until then (admin/lib/automations.ts). Also created on demand.
+CREATE TABLE IF NOT EXISTS selfhost_triggers_on (
+    project_id uuid NOT NULL REFERENCES selfhost_apps(project_id) ON DELETE CASCADE,
+    endpoint   text NOT NULL,
+    PRIMARY KEY (project_id, endpoint)
+);
+
+-- Webs of an app hosted elsewhere, allowed to call its API with the visitor's
+-- session (admin/lib/web-origins.ts). Also created on demand.
+CREATE TABLE IF NOT EXISTS selfhost_web_origins (
+    app        TEXT NOT NULL REFERENCES selfhost_apps(slug) ON DELETE CASCADE ON UPDATE CASCADE,
+    origin     TEXT NOT NULL CHECK (origin ~ '^https?://[a-z0-9.-]+(:[0-9]+)?$'),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (app, origin)
+);

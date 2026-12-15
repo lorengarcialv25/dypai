@@ -407,6 +407,19 @@ cmd_domain() {
   cmd_edit "domain-$sub" "$@"
 }
 
+# ./dypai web-origin list|add|rm <app> [https://web]: the app's web hosted elsewhere.
+cmd_origin() {
+  local sub="${1:-}"; shift || true
+  case "$sub" in
+    list|ls) sub=list ;;
+    add) ;;
+    rm|remove|del) sub=rm ;;
+    *) die "usage: ./dypai web-origin add <app> https://mi-web.com | rm <app> https://mi-web.com | list <app>" ;;
+  esac
+  [ -n "${1:-}" ] || die "usage: ./dypai web-origin $sub <app> [https://mi-web.com]"
+  cmd_edit "origin-$sub" "$@"
+}
+
 usage() {
   cat <<EOF
 DYPAI self-host
@@ -424,7 +437,8 @@ DYPAI self-host
   ./dypai restore <backup.tar.gz>   Replace everything with a backup
   ./dypai doctor                    Check domains (DNS), ports 80/443 and certificates
   ./dypai down [-v]                 Stop (-v also deletes ALL data)
-  ./dypai import-cloud [code]       Move an app from DYPAI cloud with its move code (asked hidden if omitted)
+  ./dypai import-cloud [code]       Move an app from DYPAI cloud with its move code (asked hidden if omitted;
+                                    its scheduled tasks and bots arrive paused: --schedules-on to keep them on)
   ./dypai import <file.dypai>       Import an app (from DYPAI cloud or another server) (--slug, --domain)
   ./dypai export <name>             Export an app to a .dypai file (-o file)
   ./dypai pull <app> [folder]       Download the app's code (default ./<app>; --overwrite)
@@ -434,6 +448,8 @@ DYPAI self-host
   ./dypai deploy <app> [--rollback] Build and publish the web (Vite)
   ./dypai domain add <app> <domain> Serve the app on your own domain too (mitienda.com + www); pending until its DNS points here
   ./dypai domain check|list|rm <app> [domain]   Check the DNS now (goes live when it points here) / list / disconnect
+  ./dypai web-origin add <app> <https://web>   Let the app's web hosted elsewhere (Vercel…) call its API signed in (list|rm)
+  ./dypai schedules <app>           Scheduled tasks and bots, on/off (on|off <name> | on|off --all)
   ./dypai token [--rotate]          Admin token for the MCP / admin API
   ./dypai panel [password]          Web panel address and user / set a new password
 
@@ -474,6 +490,8 @@ case "$cmd" in
   pull|push|versions|migrate|deploy) cmd_edit "$cmd" "$@" ;;
   token) cmd_token "$@" ;;
   domain|domains) cmd_domain "$@" ;;
+  schedules|schedule) cmd_edit schedules "$@" ;;
+  web-origin|web-origins) cmd_origin "$@" ;;
   panel) cmd_panel "$@" ;;
   credentials|credential) cmd_credentials "$@" ;;
   secret|secrets) cmd_secret "$@" ;;

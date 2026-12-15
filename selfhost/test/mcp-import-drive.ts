@@ -62,6 +62,9 @@ check(`import_from_cloud → ${r.data.state} ${r.data.web || r.text.slice(0, 300
 check(`progress notifications (${progress.length}), steps 1..5`, progress.length >= 5 && progress.every((p) => p.progressToken === "p1")
   && progress[0].progress === 1 && progress[progress.length - 1].progress >= 4 && progress.some((p) => /Downloading/.test(p.message)));
 check("it was an update of the same app", r.data.log.some((l: string) => /App 'shop' updated/.test(l)));
+const sch = await call("list_schedules", { app: "shop" });
+check("list_schedules: the cron switched on here stays on after the update, the bot stays off",
+  !sch.isError && sch.data.schedules.some((x: any) => x.endpoint === "tick" && x.active) && sch.data.bots.some((x: any) => x.endpoint === "bot-in" && !x.active));
 check("the code never appears in what the AI sees", !JSON.stringify(r.data).includes(code.slice(11, 40)) && !progress.some((p) => p.message.includes(code.slice(11, 40))));
 
 const exp = await fetch(`${process.env.FAKECORE_URL}/__expire`, { method: "POST" });

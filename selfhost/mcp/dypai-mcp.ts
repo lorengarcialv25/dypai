@@ -104,7 +104,7 @@ async function importFromCloud(a: any, progress?: Progress) {
   if (!job) {
     const code = String(a.code || "").trim();
     if (!code) throw new Error("code is required: the move code from «Llévate tu app» in DYPAI (dypai-move-…)");
-    const started = await api("POST", "/v1/import-cloud", { json: { code, app: a.app || undefined, domain: a.domain || undefined } });
+    const started = await api("POST", "/v1/import-cloud", { json: { code, app: a.app || undefined, domain: a.domain || undefined, schedules_on: a.schedules_on === true } });
     job = started.id;
   }
   const waitMs = Number(a.wait_ms) || Number(process.env.DYPAI_IMPORT_WAIT_MS) || 9 * 60_000;
@@ -139,6 +139,11 @@ const ops = {
   execute_sql: (a: any) => api("POST", `/v1/apps/${checkApp(a.app)}/sql`, { json: { query: a.query, confirm: a.confirm === true } }),
   test_endpoint: (a: any) => api("POST", `/v1/apps/${checkApp(a.app)}/test`, { json: { endpoint: a.endpoint, method: a.method, body: a.body, as: a.as, debug: a.debug === true } }),
   logs: (a: any) => api("GET", `/v1/apps/${checkApp(a.app)}/logs?limit=${Number(a.limit) || 20}`),
+  list_web_origins: (a: any) => api("GET", `/v1/apps/${checkApp(a.app)}/origins`),
+  add_web_origin: (a: any) => api("POST", `/v1/apps/${checkApp(a.app)}/origins`, { json: { origin: a.origin } }),
+  remove_web_origin: (a: any) => api("DELETE", `/v1/apps/${checkApp(a.app)}/origins?origin=${encodeURIComponent(String(a.origin || ""))}`),
+  list_schedules: (a: any) => api("GET", `/v1/apps/${checkApp(a.app)}/schedules`),
+  set_schedules: (a: any) => api("POST", `/v1/apps/${checkApp(a.app)}/schedules`, { json: { on: a.on === true, name: a.name || undefined, all: a.all === true } }),
   // Keys of the app's services. Values go to the server and are never read back.
   list_credentials: async (a: any) => {
     const app = checkApp(a.app);
@@ -193,6 +198,13 @@ const TOOLS = [
   tool("test_endpoint", "Call an endpoint of the app and return the response (and the execution trace if it failed). As admin by default; as:'public' calls it like an anonymous visitor. debug:true returns every node's output.",
     { ...appArg, endpoint: { type: "string" }, method: { type: "string" }, body: { type: "object", description: "Input (query string for GET)" }, as: { type: "string", enum: ["admin", "public"] }, debug: { type: "boolean" } }, ["app", "endpoint"]),
   tool("logs", "Recent executions of the app (API calls, crons, webhooks) with errors.", { ...appArg, limit: { type: "integer" } }, ["app"]),
+  tool("list_web_origins", "Webs of the app hosted somewhere else (Vercel, Netlify, Hostinger…) that may call its API with the visitor's session.", appArg, ["app"]),
+  tool("add_web_origin", "Allow the app's web hosted somewhere else (e.g. https://mitienda.vercel.app) to call its API signed in. Needed when the web is not served by this server: without it the browser blocks the calls (CORS, credentials). Only the exact address (https, no path).",
+    { ...appArg, origin: { type: "string", description: "e.g. https://mitienda.com" } }, ["app", "origin"]),
+  tool("remove_web_origin", "Stop allowing a web hosted elsewhere. Ask the person first.", { ...appArg, origin: { type: "string" } }, ["app", "origin"]),
+  tool("list_schedules", "What the app runs by itself: scheduled tasks (crons) and bots (Telegram, Twilio), on or off. An app moved from DYPAI cloud arrives with them OFF, because the cloud app still runs them.", appArg, ["app"]),
+  tool("set_schedules", "Switch on (on:true) or off scheduled tasks and bots: one by its endpoint name, or all:true. For an app moved from DYPAI cloud, do it only the day of the switch, after the person switched them off in DYPAI cloud: on in both places they run twice (a payment sync, an email…). Ask the person first.",
+    { ...appArg, on: { type: "boolean" }, name: { type: "string", description: "Endpoint name of one scheduled task or bot" }, all: { type: "boolean" } }, ["app", "on"]),
   tool("list_credentials", "What the app has saved: credentials (keys of services like OpenAI, Stripe, Resend), project secrets and social sign-in (Google…). Names and types only: values are never returned.", appArg, ["app"]),
   tool("credential_types", "Kinds of credential the server knows (openai, anthropic, gemini, stripe, resend, http_request…) and their fields (* = required). With type: the full field list of that kind.",
     { ...appArg, type: { type: "string" } }, ["app"]),
@@ -206,7 +218,7 @@ const TOOLS = [
     { ...appArg, provider: { type: "string", enum: ["google", "github", "apple", "discord", "microsoft"] }, client_id: { type: "string" }, client_secret: { type: "string" }, enabled: { type: "boolean" } }, ["app", "provider"]),
   tool("sign_in_status", "Social sign-in providers of the app (on/off) and the callback URL to paste in each provider's console.", appArg, ["app"]),
   tool("import_from_cloud", "Move an app from DYPAI cloud to this server with the move code the person got in DYPAI («Llévate tu app» → «Preparar mi app»; it looks like dypai-move-…). Downloads it and brings everything: users (they stay signed in), data, files, keys of services and the web. Takes minutes; reports progress. Running it again with a newer code of the same app updates it (do that right before switching the domain). Read how_to {topic:'move_from_cloud'} first.",
-    { code: { type: "string", description: "The move code, dypai-move-…" }, app: { type: "string", description: "Optional name for the app on this server (default: its name in the cloud)" }, domain: { type: "string", description: "Optional web address for it (default: <app>.<server domain>)" }, job: { type: "string", description: "Only to keep waiting for an import that was still running" }, seen: { type: "integer", description: "With job: log lines already reported" } }),
+    { code: { type: "string", description: "The move code, dypai-move-…" }, app: { type: "string", description: "Optional name for the app on this server (default: its name in the cloud)" }, domain: { type: "string", description: "Optional web address for it (default: <app>.<server domain>)" }, schedules_on: { type: "boolean", description: "Only if the person asks: bring its scheduled tasks and bots already ON. By default they arrive paused (the cloud app still runs them) and are switched on the day of the switch with set_schedules" }, job: { type: "string", description: "Only to keep waiting for an import that was still running" }, seen: { type: "integer", description: "With job: log lines already reported" } }),
   tool("list_domains", "The app's own domains (e.g. mitienda.com, www.mitienda.com): state (pending = waiting for its DNS, active = live), the record to create for each (type A, name, value = this server's IP) and what the last check saw.", appArg, ["app"]),
   tool("add_domain", "Connect the person's own domain to an app. Accepts what they typed (https://, slashes and capitals are cleaned). For mitienda.com it also adds www.mitienda.com, which redirects to the one they typed (main:'www'|'apex' picks the other way; www:false adds only that host). The domain stays pending (nothing is served or certified) until its public DNS points at this server; the answer has the records to create, what the domain points to now and what to delete. Read how_to {topic:'domain'} first.",
     { ...appArg, domain: { type: "string", description: "What the person typed, e.g. mitienda.com" }, main: { type: "string", enum: ["www", "apex"], description: "Optional: which address is the main one (the other redirects)" }, www: { type: "boolean", description: "false: do not add the www/no-www pair" } }, ["app", "domain"]),
@@ -254,7 +266,10 @@ New app: the user creates it in their panel (https://admin.<their domain> → «
 1. Ask the person for their move code. If they do not have one: "In DYPAI, open your app, go to «Llévate tu app» and press «Preparar mi app». In a few minutes you will see a code that starts with dypai-move-. Copy it and paste it here." The code is like a password: do not repeat it back or write it anywhere.
 2. import_from_cloud {code}. It takes from one to several minutes (big apps longer). If it answers state "running", call it again with the job it gives you.
 3. When it is done: give them the web address, read them any warning in plain words (e.g. "the AI of DYPAI cloud does not exist here: we need your own key" → connect_service), and check the app (list_apps, test_endpoint on one endpoint).
-4. Their app is still live in the cloud while they try it here. Anything people do there from now on is NOT copied yet. When they are happy and ready to switch: ask them to press «Preparar mi app» again in DYPAI, run import_from_cloud with the NEW code (it updates the same app here, fast), and right after that point their domain to this server (the import prints the DNS records). Tell them to do this at a quiet moment: what people do in the cloud between the new code and the switch is lost.
+Scheduled tasks and bots (Telegram) arrive OFF here: the cloud app still runs them, and on in both places every task would run twice. Tell them so in one sentence.
+4. Their app is still live in the cloud while they try it here. Anything people do there from now on is NOT copied yet. When they are happy and ready to switch: ask them to press «Preparar mi app» again in DYPAI, run import_from_cloud with the NEW code (it updates the same app here, fast), and right after that point their domain to this server (the import prints the DNS records). Tell them to do this at a quiet moment: what people do in the cloud between the new code and the switch is lost. Right after the switch, ask them to turn off the scheduled tasks in DYPAI cloud, then switch them on here: set_schedules {app, on:true, all:true} (list_schedules shows them). What is switched on here stays on if they import again.
+If the import report lists things "To fix in the app" (SQL that writes auth.* → use the admin users API; a missing sign-up role → a migration that creates it), fix them with the person (edit_endpoint).
+If their web stays hosted elsewhere (Vercel, Netlify…): add_web_origin {app, origin}.
 Errors: "does not recognise this code, or it has expired" → codes last 7 days and must be copied whole: ask for a new one. "another import is running" → wait and retry. "app named ... already exists" → import_from_cloud {code, app:'other-name'}.`,
   domain: DOMAIN_GUIDE,
   edit_endpoint: `Change what an app does (an "endpoint" is one action of the app: list products, save an order…):
@@ -498,6 +513,43 @@ async function cliDomain(action: string, pos: string[], flags: Record<string, st
   return true;
 }
 
+/** ./dypai web-origin list|add|rm <app> [https://web]: a web of the app hosted elsewhere. */
+async function cliOrigins(action: string, pos: string[], flags: Record<string, string | boolean>): Promise<boolean> {
+  if (!action.startsWith("origin-")) return false;
+  const sub = action.slice(7);
+  const [app, origin] = pos;
+  if (!app || (sub !== "list" && !origin)) throw new Error("usage: ./dypai web-origin list <app> | add <app> https://mi-web.com | rm <app> https://mi-web.com");
+  const r = sub === "add" ? await ops.add_web_origin({ app, origin }) : sub === "rm" ? await ops.remove_web_origin({ app, origin }) : await ops.list_web_origins({ app });
+  if (flags.json === true) { console.log(JSON.stringify(r, null, 2)); return true; }
+  if (r.added) console.log(`ok: ${r.added} puede llamar a la API de ${app} con la sesión del visitante.`);
+  if (r.removed) console.log(`ok: ${r.removed} ya no puede llamar a la API de ${app} con sesión.`);
+  console.log(`Web en este servidor: ${r.web}`);
+  if (!r.origins.length) console.log(`Ninguna web externa autorizada. Añade una: ./dypai web-origin add ${app} https://mi-web.com`);
+  for (const o of r.origins) console.log(`  web externa autorizada: ${o}`);
+  return true;
+}
+
+/** ./dypai schedules <app> [on|off <name>|--all]: what the app runs by itself (crons, bots). */
+async function cliSchedules(action: string, pos: string[], flags: Record<string, string | boolean>): Promise<boolean> {
+  if (action !== "schedules") return false;
+  const [app, verb, name] = pos;
+  if (!app || (verb && !["on", "off"].includes(verb)) || (verb && !name && flags.all !== true)) {
+    throw new Error("usage: ./dypai schedules <app>  |  ./dypai schedules <app> on|off <name>  |  ./dypai schedules <app> on|off --all");
+  }
+  const r = verb ? await ops.set_schedules({ app, on: verb === "on", name, all: flags.all === true }) : await ops.list_schedules({ app });
+  if (flags.json === true) { console.log(JSON.stringify(r, null, 2)); return true; }
+  const mark = (on: boolean) => (on ? "[on] " : "[off]");
+  if (!r.schedules.length && !r.bots.length) console.log(`La app ${app} no tiene tareas programadas ni bots.`);
+  for (const x of r.schedules) console.log(`  ${mark(x.active)} tarea programada  ${x.endpoint}  (${x.cron} ${x.timezone})${x.last_run_at ? `  última vez: ${x.last_run_at}` : ""}`);
+  for (const x of r.bots) console.log(`  ${mark(x.active)} bot de ${x.provider}  ${x.endpoint}${x.active ? "" : "  (sigue conectado a DYPAI cloud, si viene de allí)"}`);
+  for (const e of r.errors || []) console.log(`  error: ${e}`);
+  if (!verb && [...r.schedules, ...r.bots].some((x: any) => !x.active)) {
+    console.log(`\nEncender (el día del cambio, tras apagarlas en DYPAI cloud): ./dypai schedules ${app} on --all   (una: ./dypai schedules ${app} on <nombre>)`);
+  }
+  if (r.errors?.length) process.exit(1);
+  return true;
+}
+
 async function cli(argv: string[]) {
   const [action, ...rest] = argv;
   const flags: Record<string, string | boolean> = {};
@@ -514,6 +566,8 @@ async function cli(argv: string[]) {
   try {
     if (await cliKeys(action, pos, flags)) return;
     if (await cliDomain(action, pos, flags)) return;
+    if (await cliSchedules(action, pos, flags)) return;
+    if (await cliOrigins(action, pos, flags)) return;
   } catch (e: any) {
     console.error(`error: ${e?.message || e}`);
     process.exit(1);
@@ -522,7 +576,7 @@ async function cli(argv: string[]) {
     // The code comes from the environment (./dypai import-cloud) or stdin; never from argv.
     const code = (process.env.DYPAI_MOVE_CODE || (process.stdin.isTTY ? "" : await readStdin())).trim();
     try {
-      const r = await importFromCloud({ code, app: flags.slug, domain: flags.domain, wait_ms: 24 * 3600_000 }, (_s, _t, line) => console.log(line));
+      const r = await importFromCloud({ code, app: flags.slug, domain: flags.domain, schedules_on: flags["schedules-on"] === true, wait_ms: 24 * 3600_000 }, (_s, _t, line) => console.log(line));
       if (r.state !== "done") { console.log(r.next); process.exit(3); }
     } catch (e: any) {
       console.error(`error: ${e?.message || e}`);

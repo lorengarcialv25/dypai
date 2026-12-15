@@ -217,6 +217,12 @@ async function applyDomains(app: App) {
         VALUES (${app.project_id}::uuid, ${c.trustedDomainValue(d.host, publicUrl)}, 'active')
         ON CONFLICT (project_id, domain) DO UPDATE SET status = 'active'`;
     }
+    // Its webs hosted elsewhere (./dypai web-origin) stay trusted.
+    const outside = await tx.savepoint((sp) => sp`SELECT origin FROM selfhost_web_origins WHERE app = ${app.slug}`).catch(() => [] as any[]);
+    for (const o of outside) {
+      await tx`INSERT INTO project_domains (project_id, domain, status) VALUES (${app.project_id}::uuid, ${o.origin}, 'active')
+               ON CONFLICT (project_id, domain) DO UPDATE SET status = 'active'`;
+    }
   });
   // Emails (confirm sign-up, reset password) link to the main own domain once it works.
   const main = active.find((d: any) => !d.redirect_to);

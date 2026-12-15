@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# ./dypai import <file.dypai> [--slug name] [--domain example.com] [--force]
+# ./dypai import <file.dypai> [--slug name] [--domain example.com] [--force] [--schedules-on]
 # ./dypai export <app> [-o file.dypai]
 #
 # Sourced by ./dypai (uses its dc / psql_q / load_env helpers). The Postgres
@@ -32,7 +32,7 @@ cmd_import() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --slug|--domain) args+=("$1" "${2:-}"); shift 2 ;;
-      --force) args+=("$1"); shift ;;
+      --force|--schedules-on) args+=("$1"); shift ;;
       -*) die "unknown option $1" ;;
       *) file="$1"; shift ;;
     esac
@@ -106,7 +106,9 @@ cmd_export() {
   info "It contains your users' data: keep it private. The keys inside are locked with your passphrase."
 }
 
-# ./dypai import-cloud [<code>] [--slug name] [--domain example.com]
+# ./dypai import-cloud [<code>] [--slug name] [--domain example.com] [--schedules-on]
+# Scheduled tasks and bots of the app arrive paused (it still runs in the
+# cloud) unless --schedules-on; ./dypai schedules <app> on --all starts them.
 # The move code comes from «Llévate tu app» in DYPAI cloud. Without it on the
 # command line it is asked hidden (or read from stdin). It reaches the admin API
 # through an environment variable, never as an argument of another process.
@@ -116,6 +118,7 @@ cmd_import_cloud() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --slug|--domain) args+=("$1" "${2:-}"); shift 2 ;;
+      --schedules-on) args+=("$1"); shift ;;
       -) code="$(head -n1)"; shift ;;
       -*) die "unknown option $1" ;;
       *) code="$1"; shift ;;

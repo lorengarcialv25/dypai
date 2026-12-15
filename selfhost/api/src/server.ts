@@ -17,6 +17,9 @@
  *   POST /v1/apps/:app/sql            {query, confirm?}
  *   POST /v1/apps/:app/test           {endpoint, method?, body?, as?, debug?}
  *   GET  /v1/apps/:app/logs?limit=
+ *   GET  /v1/apps/:app/schedules      crons + bots (src/schedules.ts)
+ *   POST /v1/apps/:app/schedules      {on, name? | all?}
+ *   GET|POST|DELETE /v1/apps/:app/origins   webs hosted elsewhere (src/origins.ts)
  *
  *   Keys of the app's services and its secrets (values go in, never out):
  *   GET    /v1/apps/:app/credentials           names + types
@@ -50,6 +53,8 @@ import {
   credentialTypes, deleteCredential, deleteSecret, listAuthProviders, listCredentials, listSecrets,
   saveAuthProvider, saveCredential, saveSecret,
 } from "./credentials";
+import { listSchedules, setSchedules } from "./schedules";
+import { addOrigin, listOrigins, removeOrigin } from "./origins";
 import { addDomain, checkDomains, ensureDomainsTable, listDomains, removeDomain, startDomainRechecks } from "./domains";
 import { bearerAuthorized, ensurePanelTables } from "./panel/auth";
 import { clientIp, panelApi, SECURITY_HEADERS, serveStatic, sessionAllows } from "./panel/routes";
@@ -236,6 +241,16 @@ async function route(req: Request, ip: string): Promise<Response> {
     }
     case "DELETE domains":
       return json(await removeDomain(app, String(url.searchParams.get("domain") || "")));
+    case "GET origins":
+      return json(await listOrigins(app));
+    case "POST origins":
+      return json(await addOrigin(app, await body()));
+    case "DELETE origins":
+      return json(await removeOrigin(app, String(url.searchParams.get("origin") || "")));
+    case "GET schedules":
+      return json(await listSchedules(app));
+    case "POST schedules":
+      return json(await withAppLock(slug, async () => setSchedules(app, await body())));
     case "GET logs":
       return json(await logs(app, Math.min(100, Number(url.searchParams.get("limit") || 20))));
   }

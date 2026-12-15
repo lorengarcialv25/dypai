@@ -50,7 +50,7 @@ check("instructions name the server dypai-box", String(init.result?.instructions
 child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
 const list = await rpc("tools/list");
 const names = list.result.tools.map((t: any) => t.name).sort();
-check(`tools/list → ${names.join(", ")}`, names.length === 24 && ["import_from_cloud", "add_domain", "check_domain", "list_domains", "remove_domain"].every((n) => names.includes(n)));
+check(`tools/list → ${names.join(", ")}`, names.length === 29 && ["import_from_cloud", "add_domain", "check_domain", "list_domains", "remove_domain", "list_schedules", "set_schedules", "list_web_origins", "add_web_origin", "remove_web_origin"].every((n) => names.includes(n)));
 
 const apps = await call("list_apps", {});
 check("list_apps sees demo", !apps.isError && apps.data.some((a: any) => a.app === "demo"));
