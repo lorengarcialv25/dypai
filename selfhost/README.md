@@ -201,6 +201,17 @@ Opciones de `add`: `--main www` (la principal es `www.mitienda.com`) y `--no-www
 
 **La web de tu app:** `./dypai deploy <app>` la compila y la publica (ver «Editar tus apps con tu IA»). También puedes copiar a mano los ficheros ya compilados (`dist/`) en `selfhost/apps/<app>/dist/`: se sirven al momento.
 
+### 3. La web de la app alojada en otro sitio (Vercel, Netlify, Hostinger…)
+
+Si la web de tu app no la sirve este servidor sino otro, autoriza su dirección para que pueda llamar a la API con la sesión de quien la visita:
+
+```bash
+./dypai web-origin add tienda https://mitienda.vercel.app
+./dypai web-origin list tienda          # ver;  ./dypai web-origin rm tienda <dirección> para quitarla
+```
+
+(o pídeselo a tu IA: herramienta `add_web_origin`). Sin esto el navegador bloquea las llamadas con sesión de esa web (CORS). Solo se acepta la dirección exacta, con `https://` y sin ruta. Las demás webs siguen sin poder usar la sesión de tus usuarios.
+
 ## Editar tus apps con tu IA
 
 Tu IA (Claude, Cursor, Codex…) edita las apps del servidor con unas herramientas (MCP): descarga la app a una carpeta de tu ordenador, la cambia y la vuelve a subir. El servidor guarda **cada versión** y puedes volver a cualquiera. No hace falta saber git ni programar.
@@ -362,7 +373,13 @@ Antes necesitas un servidor con DYPAI instalado (mira «Empieza aquí»: servido
    ```
    El servidor descarga la app, la comprueba, la importa y borra el fichero descargado. La web de la app pasa a hablar con **tu** servidor, no con la nube.
 3. Pruébala en la dirección que te da. Mientras tanto la app **sigue funcionando en la nube**, y lo que la gente haga allí a partir de ahora todavía no está aquí.
-4. **El día del cambio**, en un momento tranquilo: pulsa «Preparar otra vez», importa el **código nuevo** (la app se actualiza, no se duplica) y justo después apunta tu dominio a este servidor. Lo que entre en la nube entre el código nuevo y el cambio de dominio se pierde: cuanto más seguidos, mejor.
+
+   **Sus tareas programadas y sus bots llegan apagados.** La nube los sigue ejecutando: encendidos en los dos sitios, cada tarea correría dos veces (una sincronización con Stripe, un correo a tus clientes…) y el bot de Telegram dejaría de contestar en la nube antes de tiempo. El informe de la importación los enumera. Para verlos: `./dypai schedules tienda`. Si de verdad los quieres encendidos desde el principio (porque en la nube ya no corren): `./dypai import-cloud --schedules-on`.
+4. **El día del cambio**, en un momento tranquilo: pulsa «Preparar otra vez», importa el **código nuevo** (la app se actualiza, no se duplica) y justo después apunta tu dominio a este servidor. Lo que entre en la nube entre el código nuevo y el cambio de dominio se pierde: cuanto más seguidos, mejor. Después **apaga las tareas programadas en DYPAI cloud y enciéndelas aquí**:
+   ```bash
+   ./dypai schedules tienda on --all      # o una sola: ./dypai schedules tienda on <nombre>
+   ```
+   (o pídeselo a tu IA: herramienta `set_schedules`). Lo que enciendas aquí se queda encendido aunque vuelvas a importar la app. Un `push` tampoco enciende nada que hayas dejado apagado. Los webhooks de entrada (Stripe, un formulario…) no corren solos: empiezan a llegar aquí cuando el servicio apunta a la dirección nueva.
 5. **Si tu app usaba la IA de DYPAI** («IA gestionada»), aquí necesita tu propia clave: mira «Inteligencia artificial con OpenRouter». Los correos de acceso (verificar, cambiar contraseña) también: mira «Correo».
 
 Si algo falla a mitad, vuelve a lanzar la importación con el mismo código: puede usarse varias veces durante esos 7 días.
@@ -401,7 +418,8 @@ Si tu servidor no tiene que hablar con la nube de DYPAI de siempre, cambia la di
    ./dypai import tienda.dypai
    ```
    Si quieres otro nombre o tu propio dominio: `./dypai import tienda.dypai --slug tienda --domain mitienda.com`.
-3. Al terminar te dice qué registros DNS crear y si hay algo de la app que aquí no funciona (por ejemplo, IA gestionada por DYPAI o correos de DYPAI) y qué hacer.
+3. Al terminar te dice qué registros DNS crear y si hay algo de la app que aquí no funciona (por ejemplo, IA gestionada por DYPAI o correos de DYPAI) y qué hacer. También avisa de lo que la app tiene que cambiar: endpoints cuyo SQL escribe en las tablas de usuarios (`auth.*`, aquí de solo lectura para el SQL de la app: se usa la API de administración de usuarios, `/api/v0/admin/users`) o un rol de registro por defecto que no existe (el registro de usuarios nuevos responde «no disponible» hasta que lo crees).
+4. Si el fichero viene de DYPAI cloud, sus tareas programadas y bots llegan apagados, como con el código (`--schedules-on` para traerlos encendidos).
 
 Puedes repetir la importación con un fichero más nuevo: la app se actualiza, no se duplica.
 
@@ -446,6 +464,8 @@ Para probarlo:
 
 Si llega (mira también en spam), ya está. Los enlaces de los correos llevan a la dirección de tu app (`https://tienda.ejemplo.com/...`). Para dejar de enviar: `./dypai mail off`.
 
+**Un remitente para todo el servidor.** Todas las apps envían desde el remitente y la cuenta que pones aquí; el nombre que se ve es el de cada app. El remitente y las credenciales de correo que una app tenía en DYPAI cloud (en su configuración de acceso) no se usan aquí todavía. Si dos apps necesitan remitentes de dominios distintos, de momento hace falta un servidor por dominio o un proveedor que acepte los dos.
+
 ## Copias de seguridad
 
 Un solo comando guarda **todo**: las bases de datos de todas las apps, los usuarios, los ficheros, las webs de las apps y el fichero `.env` con las claves.
@@ -488,6 +508,7 @@ Sirve también para **mudarte a otro servidor**: instala DYPAI en el nuevo, copi
 - **Conectar con «Iniciar sesión con…» servicios que lo piden (Google Sheets, Gmail, Notion por OAuth…).** Necesitan una ventana del navegador que aquí todavía no existe; usa los que funcionan con clave.
 - **Código JavaScript que importa paquetes `npm:`.** El código sencillo sí funciona.
 - **Webs con servidor (SSR, p. ej. Next.js con servidor).** Solo se sirven webs estáticas (`dist/`).
+- **Un solo dominio base y una sola dirección de ficheros por servidor.** Cada app puede tener además su dominio propio (`./dypai domain add`), pero los ficheros públicos de todas salen por `files.<dominio del servidor>`.
 - «Entrar con Google» con la cuenta de Google de DYPAI, PDFs gestionados y cobros de DYPAI: son servicios de la nube. (Entrar con Google con **tu** cuenta de Google sí funciona: `./dypai auth google`.)
 
 ## Seguridad: lo que conviene saber

@@ -163,7 +163,10 @@ workflow:
 - JavaScript: `type: javascript_code` with `code_file: code/name.js` exporting
   `async function main(data, { db, user })`. Plain JavaScript only:
   **`npm:` imports are not available on this server.**
-- A cron: `trigger: { schedule: { cron: "0 8 * * *", timezone: "Europe/Madrid" } }`.
+- A cron: `trigger: { schedule: { cron: "0 8 * * *", timezone: "Europe/Madrid" } }`. A cron the
+  owner paused (`list_schedules`; an app moved from DYPAI cloud arrives with
+  them paused) stays paused after a push: switch it on with `set_schedules`,
+  only when the person says the cloud app no longer runs it.
 - A webhook: `trigger: { webhook: { path: my-hook } }`.
 
 ## Database changes
@@ -173,7 +176,10 @@ Never change tables with `execute_sql`. Write a migration:
 that was already applied — `push` refuses changed ones). `execute_sql` is for
 looking at data; statements that delete or change data need `confirm: true`,
 so explain to the person what will happen and ask first. Schemas `auth`,
-`storage` and `system` belong to DYPAI: do not modify them.
+`storage` and `system` belong to DYPAI: do not modify them. The app's SQL
+cannot write `auth.*` (users, sessions) on this server: to change a user's
+role or data, call the admin users API (`/api/v0/admin/users`, e.g.
+`PUT /users/:id`, `POST /users/:id/role`) with an `http_request` node.
 
 ## The web
 
@@ -185,7 +191,8 @@ A Vite app at the root of this folder. `deploy` runs `npm install` and
 
 Use them with `@dypai-ai/client-sdk`:
 `createClient(import.meta.env.VITE_DYPAI_URL)`. The output must be `dist/`
-(static files; no server-side rendering).
+(static files; no server-side rendering). If the web is hosted somewhere else (Vercel,
+Netlify…), allow its address with `add_web_origin`, or signed-in calls fail.
 
 ## Do not
 
